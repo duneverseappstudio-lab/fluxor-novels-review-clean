@@ -25,6 +25,6 @@
 <p style="margin-top:24px"><a href="/"><button class="gold">Volver al inicio</button></a> <a href="/library"><button class="gold" style="background:#1a2f55">Explorar novelas</button></a></p>
 </div>
 </main><script src="/app.js"></script><script>
-/* إظهار نسخة اللغة الحالية من الصفحة ومتابعة تبديل اللغة من القائمة (بقرار المالك 2-12) */
+/* إظهار نسخة اللغة الحالية من الصفحة ومتابعة تبديل اللغة من القائمة (بأمر المالك 2-12) */
 (function(){function pick(){var L="ar";try{L=localStorage.getItem("gwl")||"ar"}catch(e){}["ar","en","fr","de","es"].forEach(function(x){var e=document.getElementById("lg_"+x);if(e)e.style.display=x===L?"":"none"})}pick();document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-l]");if(t)setTimeout(pick,50)})})();
 </script></body></html>

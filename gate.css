@@ -1,4 +1,4 @@
-/* بوابة الانتقال بين الصفحات: تسلسل الثقب الأسود السينمائي (كانفس) — تكسّر زجاجي، انفجار، ثقب أسود بمرجعية EHT، وارب أنمي، خروج بضوء أبيض (بقرار المالك 2-12) */
+/* بوابة الانتقال بين الصفحات: تسلسل الثقب الأسود السينمائي (كانفس) — تكسّر زجاجي، انفجار، ثقب أسود بمرجعية EHT، وارب أنمي، خروج بضوء أبيض (بأمر المالك 2-12) */
 .gw-gate{position:fixed;inset:0;z-index:9999;visibility:hidden;opacity:0;transition:opacity .25s;background:transparent;overflow:hidden}
 .gw-gate.show{visibility:visible;opacity:1;pointer-events:all}
 .gw-cv{position:absolute;inset:0;width:100%;height:100%}

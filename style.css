@@ -89,7 +89,7 @@ a.pbtn.up{margin-bottom:10px;text-align:center}
 
 .pbal{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;border:1px solid #d4af5a88;border-radius:16px;background:linear-gradient(135deg,#2e2410,#0b1735);padding:18px 22px;margin-bottom:16px}.pbal small{display:block;color:#ffe08f;font-size:14px}.pbal b{font-size:44px;color:#ffe08f;line-height:1.1}.pbal span{color:#ffe08f;margin-right:8px}.pbal .gold{padding:12px 22px}.un{font-size:28px;margin:0 0 6px}
 .cst{color:#9fb4d8}.cst b{color:#e8c872}
-/* بندا إجمالي الدعم والدعم المتلقي في صفحة التحويلات (للأدمن فقط) — بقرار المالك 1-12 */
+/* بندا إجمالي الدعم والدعم المتلقي في صفحة التحويلات (للأدمن فقط) — بأمر المالك 1-12 */
 .supst{border:1px solid #d4af5a66;background:#2e2410;border-radius:12px;padding:10px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px}
 .supst div{display:flex;justify-content:space-between;gap:10px;color:#ffe08f;font-size:13px}
 .supst b{color:#ffd66b;font-weight:700}
@@ -113,7 +113,7 @@ html.ltr .hb{justify-content:flex-end}html.ltr .hbt{text-align:left}
 
 /* الشعار في اللغات الأوروبية: فراغ الحروف أصغر حتى لا ينزل السطر خارج الشريط العلوي */
 html.ltr .brand small{letter-spacing:.4px;line-height:1.25;max-width:190px}
-/* بطاقات الباقات وصفحة الشحن (بقرار المالك 30-11) */
+/* بطاقات الباقات وصفحة الشحن (بأمر المالك 30-11) */
 .tiers{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin:16px 0}
 .tcard{border:1px solid #2f9bff44;border-radius:16px;background:#0b1735;padding:18px;display:flex;flex-direction:column;gap:8px}
 .tcard.cur{border-color:#d4af5a}
@@ -128,10 +128,10 @@ html.ltr .tcard ul{padding:0 0 0 18px}
 .b.ultra{color:#d8b4ff;border-color:#9a6ad4;background:#221038}
 .b.vip{color:#ffd700;border-color:#d4af5a;background:#2e2410}
 
-/* شارة VIP 10 الذهبية بجانب اسم المدير — بقرار المالك 30-11 (12:17) */
+/* شارة VIP 10 الذهبية بجانب اسم المدير — بأمر المالك 30-11 (12:17) */
 .vip10{display:inline-block;vertical-align:middle;margin:0 .35em;padding:0 .55em;border-radius:99px;font-weight:700;font-size:.72em;line-height:1.8;font-style:normal;font-family:inherit;color:#3a2a00;background:linear-gradient(135deg,#ffe9a3,#f2c14e 55%,#d99a1f);box-shadow:0 1px 4px #f2c14e55,inset 0 1px 0 #ffffff88;letter-spacing:.04em;white-space:nowrap}
 
-/* كروت باقات الشحن الجاهزة — بقرار المالك 30-11 (12:19) */
+/* كروت باقات الشحن الجاهزة — بأمر المالك 30-11 (12:19) */
 .tpk{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin-top:14px}
 .tpack{background:#0d1730;border:1px solid #2a3c63;border-radius:12px;padding:14px 8px;text-align:center;cursor:pointer;color:#e8f0ff;font-family:inherit;font-size:inherit;transition:.15s}
 .tpack:hover{border-color:#f2c14e;transform:translateY(-2px)}
@@ -139,15 +139,15 @@ html.ltr .tcard ul{padding:0 0 0 18px}
 .tpack b{display:block;font-size:20px;color:#f2c14e;margin-bottom:2px}
 .tpack small{color:#9fb3d9}
 
-/* شارة الباقة في الهيدر بجانب اسم الموقع — بقرار المالك 30-11 (12:44) */
+/* شارة الباقة في الهيدر بجانب اسم الموقع — بأمر المالك 30-11 (12:44) */
 .htb{margin-inline-start:8px;vertical-align:middle;white-space:nowrap}
 i.htb.b{font-size:11px;padding:1px 10px}
 
-/* إصلاح تداخل شارة الباقة مع السطر التعريفي تحت اسم الموقع: الاسم والشارة في سطر واحد والسطر الصغير تحتهما — بقرار المالك 30-11 (14:30) */
+/* إصلاح تداخل شارة الباقة مع السطر التعريفي تحت اسم الموقع: الاسم والشارة في سطر واحد والسطر الصغير تحتهما — بأمر المالك 30-11 (14:30) */
 .brand b{display:inline-block}
 .brand small{display:block}
 
-/* رقائق التصنيفات (عرض واختيار) — بقرار المالك 30-11 */
+/* رقائق التصنيفات (عرض واختيار) — بأمر المالك 30-11 */
 .gchips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .gchips .gc{display:inline-block;border:1px solid #2f9bff55;background:#0f2250;color:#8fd0ff;border-radius:20px;padding:2px 12px;font-size:12px;font-style:normal}
 .gchips.ed .gc{cursor:pointer;font-family:inherit}
@@ -158,7 +158,7 @@ small.gn{display:block;color:#9fb3d9;font-size:11px;margin-top:2px}
 .row.tl{opacity:.7;cursor:default}
 .cb2.tlb2{margin-inline-start:6px}
 
-/* لوحة المتابعة في الحساب الشخصي — بقرار المالك 30-11 15:55 */
+/* لوحة المتابعة في الحساب الشخصي — بأمر المالك 30-11 15:55 */
 .dtabs{display:flex;gap:6px;margin:4px 0 12px}
 .dtabs button{flex:1;background:#171a26;border:1px solid #2a2f45;color:#cdd3e0;border-radius:99px;padding:8px 0;font-size:.8rem;font-family:inherit;cursor:pointer}
 .dtabs button.on{background:#d4af5a;color:#241a00;border-color:#d4af5a;font-weight:700}
@@ -173,7 +173,7 @@ small.gn{display:block;color:#9fb3d9;font-size:11px;margin-top:2px}
 .dchart i{flex:1;background:linear-gradient(180deg,#f2c14e,#8a6a1f);border-radius:3px 3px 0 0;min-height:3px}
 .px3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.pxc{border:1px solid #2f9bff44;border-radius:14px;background:#0b1735;padding:14px 16px}.pxc b{color:#8fd0ff;display:block;margin-bottom:6px;font-size:15px}.pxc p{margin:0;font-size:14px;line-height:1.9;color:#c8d6f5}.tiersx{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}.trx{border:1px solid #2f9bff44;border-radius:12px;background:#0b1735;padding:12px;text-align:center}.trx b{display:block;color:#fff}.trx small{display:block;color:#9fb6e0}.warnx{border:1px solid #d4af5a;background:#2e2410;color:#ffe08f;border-radius:12px;padding:10px 14px;font-size:13px;margin-top:12px;line-height:1.8}@media(max-width:700px){.px3{grid-template-columns:1fr}.tiersx{grid-template-columns:repeat(2,1fr)}}
 
-/* خانة التقييم القابلة للضغط (بقرار المالك 1-12 14:12) */
+/* خانة التقييم القابلة للضغط (بأمر المالك 1-12 14:12) */
 .stats .rtb{cursor:pointer;border-color:#d4af5a66;background:#2e2410;transition:border-color .15s}.stats .rtb:hover{border-color:#d4af5a}.rtb b{color:#ffe08f!important}
 /* أرقام نافذة التقييم */
 .rtnums{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:12px 0}.rtnums .rtn{font-size:17px;padding:9px 0;background:#050b1f;border:1px solid #2f9bff44;color:#cfe0ff;border-radius:10px;cursor:pointer;font-family:inherit}.rtnums .rtn.on{background:linear-gradient(135deg,#ffe9a3,#f2c14e);color:#3a2a00;border-color:#f2c14e;font-weight:700}
@@ -182,7 +182,7 @@ small.gn{display:block;color:#9fb3d9;font-size:11px;margin-top:2px}
 html.ltr .syncard{border-right:1px solid #2f9bff33;border-left:3px solid #2f9bff}
 /* أيقونة الرواية بلا غلاف */
 .ncv{font-style:normal;font-size:30px;display:block;margin-bottom:6px}
-/* قفل تمرير الصفحة خلف القائمة الجانبية المفتوحة ومنع انتقال السحب إليها (بقرار المالك 2-12) */
+/* قفل تمرير الصفحة خلف القائمة الجانبية المفتوحة ومنع انتقال السحب إليها (بأمر المالك 2-12) */
 body.menuopen{overflow:hidden}
 body.menuopen .side{overscroll-behavior:contain}
 body.menuopen main{opacity:.35;pointer-events:none}
@@ -196,7 +196,7 @@ body.menuopen main{opacity:.35;pointer-events:none}
 .fcard b{font-size:12px;color:#8fd0ff;display:block;margin-bottom:4px}
 .fcard .fs{display:block;font-size:20px;line-height:1.8;min-height:38px;color:#e8f0ff;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 
-/* حزمة تجربة القارئ (بقرار المالك 2-12): شريط تنقل لاصق، أرفف، إكمال، تجميع فصول، شارات */
+/* حزمة تجربة القارئ (بأمر المالك 2-12): شريط تنقل لاصق، أرفف، إكمال، تجميع فصول، شارات */
 .rtg.on{background:#2c5ba8;color:#fff;border-radius:8px}
 .shb.on{border-color:#57d0a0;color:#8fe6c3}
 .rnav{position:sticky;bottom:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px -8px 0;padding:8px 10px;background:#0a1430ee;backdrop-filter:blur(6px);border-top:1px solid #ffffff14;border-radius:12px 12px 0 0;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
@@ -219,11 +219,11 @@ body.menuopen main{opacity:.35;pointer-events:none}
 .card{position:relative}
 @media (max-width:640px){.row{min-height:48px}.rtg{min-height:38px;display:inline-flex;align-items:center;padding:4px 10px}.rnav{margin:10px -12px 0}}
 
-/* علم «مكتملة» — بقرار المالك 2-12 (16:38) */
+/* علم «مكتملة» — بأمر المالك 2-12 (16:38) */
 .gn.cmp{color:#7ddf9a}
 .gc.stc{border-color:#4a7bc8;color:#9cc2ff;font-style:normal}
 .gn.pau{color:#e8c36a}
-/* صفحة الجدولة والعد التنازلي — بقرار المالك 2-12 */
+/* صفحة الجدولة والعد التنازلي — بأمر المالك 2-12 */
 .cdown{margin:14px 0;padding:14px 16px;border-radius:16px;background:linear-gradient(135deg,rgba(212,175,55,.12),rgba(212,175,55,.04));border:1px solid rgba(212,175,55,.35);display:flex;flex-direction:column;gap:4px}
 .cdown b{color:#f5d67b;font-size:1.05rem}
 .cdown small{color:#9fb6dd}

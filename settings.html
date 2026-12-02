@@ -1,0 +1,35 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>اللغة والإعدادات</title><meta name="description" content="إعدادات اللغة والمظهر والقراءة والحساب"><link rel="stylesheet" href="/style.css"><script>try{document.documentElement.dataset.theme=localStorage.getItem("gw_theme")||"night"}catch(e){}</script><link rel="stylesheet" href="/themes.css"></head><body data-page="settings"><main id="app">
+<h1 class="ph">⚙ اللغة والإعدادات</h1>
+<h2>اللغة</h2>
+<div class="lg" id="lgg" style="padding:0"></div>
+<h2 style="margin-top:24px">المظهر</h2>
+<p class="hint">اختر مظهر الموقع المفضل لديك، وسيُحفظ على هذا الجهاز.</p>
+<div class="grid th" id="thg"><div class="tc" role="button" tabindex="0" data-t="night"><div class="sw" style="background:#050b1f;border:1px solid #ffffff22"><i style="background:#2f9bff"></i><u style="background:#0b1735"></u><u style="background:#8fd0ff;width:55%"></u></div><b>الليل الأزرق</b></div><div class="tc" role="button" tabindex="0" data-t="day"><div class="sw" style="background:#eef1f8;border:1px solid #ffffff22"><i style="background:#1668d8"></i><u style="background:#ffffff"></u><u style="background:#1257b8;width:55%"></u></div><b>النهاري</b></div><div class="tc" role="button" tabindex="0" data-t="emerald"><div class="sw" style="background:#071410;border:1px solid #ffffff22"><i style="background:#2ecc8f"></i><u style="background:#0d211a"></u><u style="background:#8ff0c8;width:55%"></u></div><b>الزمردي</b></div><div class="tc" role="button" tabindex="0" data-t="violet"><div class="sw" style="background:#0e0718;border:1px solid #ffffff22"><i style="background:#9d6bff"></i><u style="background:#1a0f2e"></u><u style="background:#cdb0ff;width:55%"></u></div><b>البنفسجي</b></div><div class="tc" role="button" tabindex="0" data-t="desert"><div class="sw" style="background:#171208;border:1px solid #ffffff22"><i style="background:#d4a03c"></i><u style="background:#241b0d"></u><u style="background:#f2cf8f;width:55%"></u></div><b>الصحراوي</b></div></div>
+<h2 style="margin-top:24px">الخط</h2>
+<p class="hint">الحجم والنوع والتباعد والخلفية ومكتبة الخطوط في صفحة مستقلة.</p>
+<div class="btns"><a class="gold btnl" href="/font">فتح إعدادات الخط</a></div>
+<h2 style="margin-top:24px">الحساب</h2>
+<div id="acc"><p class="hint">جاري التحميل...</p></div>
+</main><script src="/fonts.js"></script><script src="/app.js"></script><script>
+/* صفحة الإعدادات: اللغة والمظهر والقراءة والحساب — تُحفظ كلها على الجهاز، والحساب من /api/me */
+(function(){
+/* أزرار اللغة: نفس آلية الشريط الجانبي (data-l يمسكها معالج الترجمة العام) */
+var LC=["ar","en","fr","es","de"],LN=["العربية","English","Français","Español","Deutsch"],cur=localStorage.getItem("gwl")||"ar";
+document.getElementById("lgg").innerHTML=LN.map(function(l,i){return '<em data-l="'+LC[i]+'" style="cursor:pointer;font-size:13px;padding:7px 14px;font-style:normal;'+(LC[i]===cur?'border-color:#2f9bff;color:#8fd0ff':'opacity:.55')+'">'+l+'</em>'}).join("");
+/* اختيار الثيم (مطابق لصفحة الثيمات) */
+function paintTh(){var c=localStorage.getItem("gw_theme")||"night";document.querySelectorAll("#thg .tc").forEach(function(e){e.classList.toggle("on",e.dataset.t===c)})}
+paintTh();
+document.getElementById("thg").addEventListener("click",function(e){var t=e.target.closest(".tc");if(!t)return;localStorage.setItem("gw_theme",t.dataset.t);document.documentElement.dataset.theme=t.dataset.t;paintTh()});
+/* الحساب: عرض البيانات الأساسية وروابط الإدارة */
+fetch("/api/me").then(function(r){return r.json()}).then(function(j){
+var el=document.getElementById("acc"),u=j&&j.user;
+if(!u){el.innerHTML='<p class="hint">سجّل الدخول لعرض حسابك وإدارته.</p><div class="btns"><a class="gold btnl" href="/login">دخول</a><a class="gh btnl" href="/register">إنشاء حساب</a></div>';return}
+var rk=u.role==="admin"?4:(u.pro?1:0);if(u.pro_until>Date.now()&&u.pro_tier)rk=Math.max(rk,GWRK(u));
+var TN={pro:"برو",max:"ماكس",ultra:"ألترا",vip:"VIP 1",vip1:"VIP 1",vip2:"VIP 2",vip3:"VIP 3",vip4:"VIP 4",vip5:"VIP 5",vip6:"VIP 6",vip7:"VIP 7",vip8:"VIP 8",vip9:"VIP 9"};
+var tier=u.role==="admin"?"VIP 10":(rk>=4?(TN[u.pro_tier]||"VIP"):rk>=1?(TN[u.pro_tier]||"برو"):"مجاني");
+var bal=u.unlimited?"∞":GWN(u.points||0);
+el.innerHTML='<div class="prw" style="display:flex;flex-wrap:wrap;gap:18px;align-items:center"><div><small class="hint">اسم المستخدم</small><div><b>'+GWE(u.username||"")+'</b></div></div><div><small class="hint">الرصيد</small><div><b>'+bal+'</b> نقطة</div></div><div><small class="hint">الباقة</small><div><b>'+tier+'</b></div></div></div><div class="btns" style="margin-top:14px"><a class="pbtn btnl" href="/recover">تغيير كلمة المرور</a><button class="gh btnl" id="slo">تسجيل الخروج</button></div>';
+document.getElementById("slo").onclick=function(){fetch("/api/logout",{method:"POST",headers:{"content-type":"application/json"},body:"{}"}).then(function(){location.href="/"})};
+}).catch(function(){document.getElementById("acc").innerHTML='<p class="hint">تعذّر تحميل الحساب.</p>'});
+})();
+</script></body></html>

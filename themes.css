@@ -1,0 +1,92 @@
+/* ثيمات الموقع: قواعد تجاوز تُفعَّل عبر html[data-theme] (تُضبط من مخزن المتصفح قبل الرسم) */
+html[data-theme="night"] body{background:#050b1f;color:#e8f0ff}
+html[data-theme="night"] .top,html[data-theme="night"] .side{background:#08112b}
+html[data-theme="night"] .srch,html[data-theme="night"] .row,html[data-theme="night"] .stats div,html[data-theme="night"] .rtool,html[data-theme="night"] .form,html[data-theme="night"] .cont,html[data-theme="night"] .plan,html[data-theme="night"] .legal,html[data-theme="night"] .empty,html[data-theme="night"] .dcard,html[data-theme="night"] .tc,html[data-theme="night"] .srch2,html[data-theme="night"] .sel,html[data-theme="night"] .mbox,html[data-theme="night"] .trc,html[data-theme="night"] .inpx,html[data-theme="night"] .inp{background:#0b1735;color:#e8f0ff}
+html[data-theme="night"] .hero,html[data-theme="night"] .auth{background:linear-gradient(120deg,#0d1d44,#09132e)}
+html[data-theme="night"] a,html[data-theme="night"] h2,html[data-theme="night"] .brand b,html[data-theme="night"] .stats b,html[data-theme="night"] .plan b,html[data-theme="night"] .dcard b,html[data-theme="night"] .row em,html[data-theme="night"] .side a span,html[data-theme="night"] .nv small,html[data-theme="night"] .ht small,html[data-theme="night"] .legal h3{color:#8fd0ff}
+html[data-theme="night"] p,html[data-theme="night"] .row span,html[data-theme="night"] .cont{color:#e8f0ff}
+html[data-theme="night"] .hint,html[data-theme="night"] .by,html[data-theme="night"] .card p,html[data-theme="night"] .side .sh,html[data-theme="night"] .srch,html[data-theme="night"] .srch2,html[data-theme="night"] .inp,html[data-theme="night"] .inpx,html[data-theme="night"] .drop,html[data-theme="night"] .cont span,html[data-theme="night"] .legal small{color:#7f96c4}
+html[data-theme="night"] h1,html[data-theme="night"] .row b,html[data-theme="night"] .card h4{color:#e8f0ff}
+html[data-theme="night"] .side a.on{box-shadow:inset -3px 0 #2f9bff;color:#8fd0ff}
+html[data-theme="night"] .chips .on,html[data-theme="night"] .pager .on,html[data-theme="night"] .langs .on,html[data-theme="night"] .tg,html[data-theme="night"] .prog i{background:#2f9bff}
+html[data-theme="night"] .gold{background:linear-gradient(#8fd0ff,#2f9bff);color:#050b1f}
+html[data-theme="night"] .gh,html[data-theme="night"] .burger{border-color:#2f9bff;color:#8fd0ff}
+html[data-theme="night"] .adbar{background:linear-gradient(90deg,#0d1d44,#09132e,#0d1d44);color:#7f96c4}
+html[data-theme="night"] .prw,html[data-theme="night"] .trr{background:#0b1735;color:#e8f0ff}
+html[data-theme="night"] .supst>div{background:#0b1735}
+
+html[data-theme="day"] body{background:#eef1f8;color:#16233f}
+html[data-theme="day"] .top,html[data-theme="day"] .side{background:#ffffff}
+html[data-theme="day"] .srch,html[data-theme="day"] .row,html[data-theme="day"] .stats div,html[data-theme="day"] .rtool,html[data-theme="day"] .form,html[data-theme="day"] .cont,html[data-theme="day"] .plan,html[data-theme="day"] .legal,html[data-theme="day"] .empty,html[data-theme="day"] .dcard,html[data-theme="day"] .tc,html[data-theme="day"] .srch2,html[data-theme="day"] .sel,html[data-theme="day"] .mbox,html[data-theme="day"] .trc,html[data-theme="day"] .inpx,html[data-theme="day"] .inp{background:#ffffff;color:#16233f}
+html[data-theme="day"] .hero,html[data-theme="day"] .auth{background:linear-gradient(120deg,#ffffff,#f2f5fb)}
+html[data-theme="day"] a,html[data-theme="day"] h2,html[data-theme="day"] .brand b,html[data-theme="day"] .stats b,html[data-theme="day"] .plan b,html[data-theme="day"] .dcard b,html[data-theme="day"] .row em,html[data-theme="day"] .side a span,html[data-theme="day"] .nv small,html[data-theme="day"] .ht small,html[data-theme="day"] .legal h3{color:#1257b8}
+html[data-theme="day"] p,html[data-theme="day"] .row span,html[data-theme="day"] .cont{color:#16233f}
+html[data-theme="day"] .hint,html[data-theme="day"] .by,html[data-theme="day"] .card p,html[data-theme="day"] .side .sh,html[data-theme="day"] .srch,html[data-theme="day"] .srch2,html[data-theme="day"] .inp,html[data-theme="day"] .inpx,html[data-theme="day"] .drop,html[data-theme="day"] .cont span,html[data-theme="day"] .legal small{color:#5a6b8f}
+html[data-theme="day"] h1,html[data-theme="day"] .row b,html[data-theme="day"] .card h4{color:#16233f}
+html[data-theme="day"] .side a.on{box-shadow:inset -3px 0 #1668d8;color:#1257b8}
+html[data-theme="day"] .chips .on,html[data-theme="day"] .pager .on,html[data-theme="day"] .langs .on,html[data-theme="day"] .tg,html[data-theme="day"] .prog i{background:#1668d8}
+html[data-theme="day"] .gold{background:linear-gradient(#1257b8,#1668d8);color:#ffffff}
+html[data-theme="day"] .gh,html[data-theme="day"] .burger{border-color:#1668d8;color:#1257b8}
+html[data-theme="day"] .adbar{background:linear-gradient(90deg,#ffffff,#f2f5fb,#ffffff);color:#5a6b8f}
+html[data-theme="day"] .prw,html[data-theme="day"] .trr{background:#ffffff;color:#16233f}
+html[data-theme="day"] .supst>div{background:#ffffff}
+
+html[data-theme="emerald"] body{background:#071410;color:#e6fff2}
+html[data-theme="emerald"] .top,html[data-theme="emerald"] .side{background:#0a1a14}
+html[data-theme="emerald"] .srch,html[data-theme="emerald"] .row,html[data-theme="emerald"] .stats div,html[data-theme="emerald"] .rtool,html[data-theme="emerald"] .form,html[data-theme="emerald"] .cont,html[data-theme="emerald"] .plan,html[data-theme="emerald"] .legal,html[data-theme="emerald"] .empty,html[data-theme="emerald"] .dcard,html[data-theme="emerald"] .tc,html[data-theme="emerald"] .srch2,html[data-theme="emerald"] .sel,html[data-theme="emerald"] .mbox,html[data-theme="emerald"] .trc,html[data-theme="emerald"] .inpx,html[data-theme="emerald"] .inp{background:#0d211a;color:#e6fff2}
+html[data-theme="emerald"] .hero,html[data-theme="emerald"] .auth{background:linear-gradient(120deg,#12291f,#0a1a14)}
+html[data-theme="emerald"] a,html[data-theme="emerald"] h2,html[data-theme="emerald"] .brand b,html[data-theme="emerald"] .stats b,html[data-theme="emerald"] .plan b,html[data-theme="emerald"] .dcard b,html[data-theme="emerald"] .row em,html[data-theme="emerald"] .side a span,html[data-theme="emerald"] .nv small,html[data-theme="emerald"] .ht small,html[data-theme="emerald"] .legal h3{color:#8ff0c8}
+html[data-theme="emerald"] p,html[data-theme="emerald"] .row span,html[data-theme="emerald"] .cont{color:#e6fff2}
+html[data-theme="emerald"] .hint,html[data-theme="emerald"] .by,html[data-theme="emerald"] .card p,html[data-theme="emerald"] .side .sh,html[data-theme="emerald"] .srch,html[data-theme="emerald"] .srch2,html[data-theme="emerald"] .inp,html[data-theme="emerald"] .inpx,html[data-theme="emerald"] .drop,html[data-theme="emerald"] .cont span,html[data-theme="emerald"] .legal small{color:#7fa894}
+html[data-theme="emerald"] h1,html[data-theme="emerald"] .row b,html[data-theme="emerald"] .card h4{color:#e6fff2}
+html[data-theme="emerald"] .side a.on{box-shadow:inset -3px 0 #2ecc8f;color:#8ff0c8}
+html[data-theme="emerald"] .chips .on,html[data-theme="emerald"] .pager .on,html[data-theme="emerald"] .langs .on,html[data-theme="emerald"] .tg,html[data-theme="emerald"] .prog i{background:#2ecc8f}
+html[data-theme="emerald"] .gold{background:linear-gradient(#8ff0c8,#2ecc8f);color:#071410}
+html[data-theme="emerald"] .gh,html[data-theme="emerald"] .burger{border-color:#2ecc8f;color:#8ff0c8}
+html[data-theme="emerald"] .adbar{background:linear-gradient(90deg,#12291f,#0a1a14,#12291f);color:#7fa894}
+html[data-theme="emerald"] .prw,html[data-theme="emerald"] .trr{background:#0d211a;color:#e6fff2}
+html[data-theme="emerald"] .supst>div{background:#0d211a}
+
+html[data-theme="violet"] body{background:#0e0718;color:#f2ebff}
+html[data-theme="violet"] .top,html[data-theme="violet"] .side{background:#150b24}
+html[data-theme="violet"] .srch,html[data-theme="violet"] .row,html[data-theme="violet"] .stats div,html[data-theme="violet"] .rtool,html[data-theme="violet"] .form,html[data-theme="violet"] .cont,html[data-theme="violet"] .plan,html[data-theme="violet"] .legal,html[data-theme="violet"] .empty,html[data-theme="violet"] .dcard,html[data-theme="violet"] .tc,html[data-theme="violet"] .srch2,html[data-theme="violet"] .sel,html[data-theme="violet"] .mbox,html[data-theme="violet"] .trc,html[data-theme="violet"] .inpx,html[data-theme="violet"] .inp{background:#1a0f2e;color:#f2ebff}
+html[data-theme="violet"] .hero,html[data-theme="violet"] .auth{background:linear-gradient(120deg,#221240,#150b24)}
+html[data-theme="violet"] a,html[data-theme="violet"] h2,html[data-theme="violet"] .brand b,html[data-theme="violet"] .stats b,html[data-theme="violet"] .plan b,html[data-theme="violet"] .dcard b,html[data-theme="violet"] .row em,html[data-theme="violet"] .side a span,html[data-theme="violet"] .nv small,html[data-theme="violet"] .ht small,html[data-theme="violet"] .legal h3{color:#cdb0ff}
+html[data-theme="violet"] p,html[data-theme="violet"] .row span,html[data-theme="violet"] .cont{color:#f2ebff}
+html[data-theme="violet"] .hint,html[data-theme="violet"] .by,html[data-theme="violet"] .card p,html[data-theme="violet"] .side .sh,html[data-theme="violet"] .srch,html[data-theme="violet"] .srch2,html[data-theme="violet"] .inp,html[data-theme="violet"] .inpx,html[data-theme="violet"] .drop,html[data-theme="violet"] .cont span,html[data-theme="violet"] .legal small{color:#9a86c4}
+html[data-theme="violet"] h1,html[data-theme="violet"] .row b,html[data-theme="violet"] .card h4{color:#f2ebff}
+html[data-theme="violet"] .side a.on{box-shadow:inset -3px 0 #9d6bff;color:#cdb0ff}
+html[data-theme="violet"] .chips .on,html[data-theme="violet"] .pager .on,html[data-theme="violet"] .langs .on,html[data-theme="violet"] .tg,html[data-theme="violet"] .prog i{background:#9d6bff}
+html[data-theme="violet"] .gold{background:linear-gradient(#cdb0ff,#9d6bff);color:#0e0718}
+html[data-theme="violet"] .gh,html[data-theme="violet"] .burger{border-color:#9d6bff;color:#cdb0ff}
+html[data-theme="violet"] .adbar{background:linear-gradient(90deg,#221240,#150b24,#221240);color:#9a86c4}
+html[data-theme="violet"] .prw,html[data-theme="violet"] .trr{background:#1a0f2e;color:#f2ebff}
+html[data-theme="violet"] .supst>div{background:#1a0f2e}
+
+html[data-theme="desert"] body{background:#171208;color:#f7efdd}
+html[data-theme="desert"] .top,html[data-theme="desert"] .side{background:#1d1609}
+html[data-theme="desert"] .srch,html[data-theme="desert"] .row,html[data-theme="desert"] .stats div,html[data-theme="desert"] .rtool,html[data-theme="desert"] .form,html[data-theme="desert"] .cont,html[data-theme="desert"] .plan,html[data-theme="desert"] .legal,html[data-theme="desert"] .empty,html[data-theme="desert"] .dcard,html[data-theme="desert"] .tc,html[data-theme="desert"] .srch2,html[data-theme="desert"] .sel,html[data-theme="desert"] .mbox,html[data-theme="desert"] .trc,html[data-theme="desert"] .inpx,html[data-theme="desert"] .inp{background:#241b0d;color:#f7efdd}
+html[data-theme="desert"] .hero,html[data-theme="desert"] .auth{background:linear-gradient(120deg,#2d2210,#1d1609)}
+html[data-theme="desert"] a,html[data-theme="desert"] h2,html[data-theme="desert"] .brand b,html[data-theme="desert"] .stats b,html[data-theme="desert"] .plan b,html[data-theme="desert"] .dcard b,html[data-theme="desert"] .row em,html[data-theme="desert"] .side a span,html[data-theme="desert"] .nv small,html[data-theme="desert"] .ht small,html[data-theme="desert"] .legal h3{color:#f2cf8f}
+html[data-theme="desert"] p,html[data-theme="desert"] .row span,html[data-theme="desert"] .cont{color:#f7efdd}
+html[data-theme="desert"] .hint,html[data-theme="desert"] .by,html[data-theme="desert"] .card p,html[data-theme="desert"] .side .sh,html[data-theme="desert"] .srch,html[data-theme="desert"] .srch2,html[data-theme="desert"] .inp,html[data-theme="desert"] .inpx,html[data-theme="desert"] .drop,html[data-theme="desert"] .cont span,html[data-theme="desert"] .legal small{color:#b09a6f}
+html[data-theme="desert"] h1,html[data-theme="desert"] .row b,html[data-theme="desert"] .card h4{color:#f7efdd}
+html[data-theme="desert"] .side a.on{box-shadow:inset -3px 0 #d4a03c;color:#f2cf8f}
+html[data-theme="desert"] .chips .on,html[data-theme="desert"] .pager .on,html[data-theme="desert"] .langs .on,html[data-theme="desert"] .tg,html[data-theme="desert"] .prog i{background:#d4a03c}
+html[data-theme="desert"] .gold{background:linear-gradient(#f2cf8f,#d4a03c);color:#171208}
+html[data-theme="desert"] .gh,html[data-theme="desert"] .burger{border-color:#d4a03c;color:#f2cf8f}
+html[data-theme="desert"] .adbar{background:linear-gradient(90deg,#2d2210,#1d1609,#2d2210);color:#b09a6f}
+html[data-theme="desert"] .prw,html[data-theme="desert"] .trr{background:#241b0d;color:#f7efdd}
+html[data-theme="desert"] .supst>div{background:#241b0d}
+
+/* النهاري: نص الترويسة فوق الصورة يبقى فاتحًا مقروءًا (إصلاح ملاحظة المراجعة) */
+html[data-theme="day"] .hbt h1{background:none;-webkit-background-clip:border-box;color:#eef3ff;text-shadow:0 1px 8px #000c}
+html[data-theme="day"] .hbt .tgl,html[data-theme="day"] .hbt .hsub{color:#dbe8ff;text-shadow:0 1px 6px #000b}
+html[data-theme="day"] .hero .ht h1,html[data-theme="day"] .hero .ht small,html[data-theme="day"] .hero p,html[data-theme="day"] .hero .ht p{color:#eef3ff;text-shadow:0 1px 8px #000c}
+html[data-theme="day"] .gold{color:#fff}
+html[data-theme="day"] article,html[data-theme="day"] article p{color:#2a2f45}
+html[data-theme="day"] .side,html[data-theme="day"] .top{border-color:#16233f1f}
+
+/* إصلاح تباين حبّة الرصيد في الشريط الجانبي مع الثيم النهاري (كانت ذهبياً باهتاً على خلفية فاتحة) */
+html[data-theme="day"] .balc{background:#7a5c12;color:#fff3d0;border-color:#a5812f}
+html[data-theme="day"] .balc b{color:#ffffff}

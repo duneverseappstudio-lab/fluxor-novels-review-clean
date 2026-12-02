@@ -1,0 +1,23 @@
+/* بوابة الانتقال بين الصفحات: تسلسل الثقب الأسود السينمائي (كانفس) — تكسّر زجاجي، انفجار، ثقب أسود بمرجعية EHT، وارب أنمي، خروج بضوء أبيض (بقرار المالك 2-12) */
+.gw-gate{position:fixed;inset:0;z-index:9999;visibility:hidden;opacity:0;transition:opacity .25s;background:transparent;overflow:hidden}
+.gw-gate.show{visibility:visible;opacity:1;pointer-events:all}
+.gw-cv{position:absolute;inset:0;width:100%;height:100%}
+/* الضوء الأبيض الشديد لحظة الخروج من الثقب */
+.gw-flash{position:absolute;inset:0;background:radial-gradient(circle at 50% 50%,#ffffff 0%,#ffffffcc 30%,#eaf6ff88 55%,transparent 78%);opacity:0;pointer-events:none}
+.gw-gate.in .gw-flash{animation:gwfl 1.1s ease-out .05s forwards}
+@keyframes gwfl{0%{opacity:0}18%{opacity:1}100%{opacity:0}}
+/* الشعار فوق مركز المشهد أثناء المغادرة */
+.gw-emblem{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;opacity:0;transition:opacity .4s .35s;text-shadow:0 2px 18px #000,0 0 30px #ff9b3c66}
+.gw-gate.shut .gw-emblem{opacity:1}
+.gw-emblem b{display:block;font:700 21px Georgia,serif;color:#ffe9a8;letter-spacing:2px}
+.gw-emblem small{font:600 9px sans-serif;letter-spacing:4px;color:#ffb877}
+/* المغادرة: تلاشي الطبقة مع الانتقال */
+.gw-gate.shut{transition:opacity .3s}
+/* الوصول: الطبقة تتلاشى كاشفة الصفحة الجديدة */
+.gw-gate.out{opacity:0;transition:opacity .8s ease}
+/* الصفحة المغادِرة: تتكسّر وتتلاشى كاشفة السماء خلفها */
+body.gw-pull{opacity:0;transform:scale(.94);filter:brightness(.6);transition:opacity .45s ease .5s,transform .55s ease .5s,filter .55s ease .5s}
+/* الصفحة الواصلة: تتجمّع من الضوء */
+body.gw-asm{animation:gwasm .85s cubic-bezier(.2,.7,.3,1) both}
+@keyframes gwasm{0%{opacity:.35;filter:brightness(2.4) blur(9px) saturate(1.4);transform:scale(1.03)}100%{opacity:1;filter:none;transform:none}}
+@media (prefers-reduced-motion:reduce){.gw-gate{display:none}body.gw-pull{opacity:1;transform:none;filter:none}body.gw-asm{animation:none}}

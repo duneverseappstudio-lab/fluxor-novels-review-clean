@@ -1,15 +1,15 @@
 <!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>إعدادات الخط</title><meta name="description" content="إعدادات الخط ومكتبة الخطوط: الحجم والنوع والتباعد وخلفية القراءة"><link rel="stylesheet" href="/style.css"><script>try{document.documentElement.dataset.theme=localStorage.getItem("gw_theme")||"night"}catch(e){}</script><link rel="stylesheet" href="/themes.css"></head><body data-page="font"><main id="app">
 <h1 class="ph">Aa إعدادات الخط</h1>
 <p class="hint">تُحفظ هذه الإعدادات على هذا الجهاز فقط.</p>
-<div class="gchips" style="align-items:center"><i class="gc">حجم الخط</i><input type="range" id="rsz" min="80" max="150" step="5" style="flex:1;min-width:120px;accent-color:#2f9bff"><b id="rszv" style="min-width:44px;text-align:center">100%</b></div>
-<div class="gchips" id="rft" style="align-items:center"><i class="gc">نوع الخط</i></div>
-<div class="gchips" id="rlh" style="align-items:center"><i class="gc">تباعد الأسطر</i></div>
-<div class="gchips" id="rbg" style="align-items:center"><i class="gc">خلفية القراءة</i></div>
-<h2 style="margin-top:24px">معاينة القراءة</h2>
-<div class="rpv" id="rpv"><p data-nt id="rpva">حيث تبدأ القصص .. وتعيش الأرواح</p><p data-nt id="rpvl" style="margin:0" dir="ltr">Where stories begin .. and souls come alive 0123</p></div>
-<h2 style="margin-top:24px">مكتبة الخطوط</h2>
+<div class="gchips s6"><i class="gc">حجم الخط</i><input class="s7" type="range" id="rsz" min="80" max="150" step="5"><b class="s8" id="rszv">100%</b></div>
+<div class="gchips s6" id="rft"><i class="gc">نوع الخط</i></div>
+<div class="gchips s6" id="rlh"><i class="gc">تباعد الأسطر</i></div>
+<div class="gchips s6" id="rbg"><i class="gc">خلفية القراءة</i></div>
+<h2 class="s2">معاينة القراءة</h2>
+<div class="rpv" id="rpv"><p data-nt id="rpva">حيث تبدأ القصص .. وتعيش الأرواح</p><p class="s9" data-nt id="rpvl" dir="ltr">Where stories begin .. and souls come alive 0123</p></div>
+<h2 class="s2">مكتبة الخطوط</h2>
 <p class="hint">خطوط مجانية تُحمَّل عند استخدامها فقط.</p>
-<div class="gchips" id="flt" style="margin-bottom:4px"><em class="gc on" data-f="all" style="cursor:pointer">كل الخطوط</em><em class="gc" data-f="ar" style="cursor:pointer">عربي</em><em class="gc" data-f="la" style="cursor:pointer">لاتيني</em></div>
+<div class="gchips s10" id="flt"><em class="gc on s11" data-f="all">كل الخطوط</em><em class="gc s11" data-f="ar">عربي</em><em class="gc s11" data-f="la">لاتيني</em></div>
 <div class="flib" id="flib"></div>
 </main><script src="/fonts.js"></script><script src="/app.js"></script><script>
 /* صفحة إعدادات الخط المستقلة: الحجم والنوع والتباعد والخلفية ومكتبة الخطوط — بأمر المالك 2-12 */
@@ -30,19 +30,19 @@ rz.oninput=function(){S.sz=+rz.value;rzv.textContent=S.sz+"%";saveS();applyPv()}
 /* اختيار سريع: ثلاثية الخطوط المعتادة */
 var FTN=[["amiri","النسخ"],["noto-kufi","الكوفي"],["modern","الحديث"]];
 var ftc=document.getElementById("rft");
-FTN.forEach(function(f){ftc.insertAdjacentHTML("beforeend",'<em class="gc" data-ft="'+f[0]+'" style="cursor:pointer">'+f[1]+'</em>')});
+FTN.forEach(function(f){ftc.insertAdjacentHTML("beforeend",'<em class="gc" data-ft="'+f[0]+'" data-st="cursor:pointer">'+f[1]+'</em>')});
 function paintFt(){ftc.querySelectorAll("[data-ft]").forEach(function(e){var on=e.dataset.ft===S.ft;e.style.borderColor=on?"#2f9bff":"";e.style.opacity=on?"1":".55"});document.querySelectorAll("#flib .fcard").forEach(function(c){c.classList.toggle("on",c.dataset.k===S.ft)})}
 function choose(k){S.ft=k;saveS();paintFt();applyPv();applyGlobal()}
 ftc.addEventListener("click",function(e){var t=e.target.closest("[data-ft]");if(!t)return;choose(t.dataset.ft)});
 /* تباعد الأسطر */
 var LHS=[[1.6,"مضغوط"],[2,"عادي"],[2.4,"واسع"]];
 var lhc=document.getElementById("rlh");
-LHS.forEach(function(x){lhc.insertAdjacentHTML("beforeend",'<em class="gc" data-lh="'+x[0]+'" style="cursor:pointer">'+x[1]+'</em>')});
+LHS.forEach(function(x){lhc.insertAdjacentHTML("beforeend",'<em class="gc" data-lh="'+x[0]+'" data-st="cursor:pointer">'+x[1]+'</em>')});
 function paintLh(){lhc.querySelectorAll("[data-lh]").forEach(function(e){var on=+e.dataset.lh===+S.lh;e.style.borderColor=on?"#2f9bff":"";e.style.opacity=on?"1":".55"})}
 lhc.addEventListener("click",function(e){var t=e.target.closest("[data-lh]");if(!t)return;S.lh=+t.dataset.lh;saveS();paintLh();applyPv()});
 /* خلفية القراءة */
 var bgc=document.getElementById("rbg");
-BGS.forEach(function(b){bgc.insertAdjacentHTML("beforeend",'<em class="gc" data-bg="'+b[0]+'" style="cursor:pointer;padding:2px"><span style="display:inline-block;width:34px;height:22px;border-radius:6px;background:'+b[0]+';border:1px solid #ffffff33;vertical-align:middle"></span></em>')});
+BGS.forEach(function(b){bgc.insertAdjacentHTML("beforeend",'<em class="gc" data-bg="'+b[0]+'" data-st="cursor:pointer;padding:2px"><span data-st="display:inline-block;width:34px;height:22px;border-radius:6px;background:'+b[0]+';border:1px solid #ffffff33;vertical-align:middle"></span></em>')});
 function paintBg(){bgc.querySelectorAll("[data-bg]").forEach(function(e){var on=e.dataset.bg===S.bg;e.style.borderColor=on?"#2f9bff":"";e.style.opacity=on?"1":".55"})}
 bgc.addEventListener("click",function(e){var t=e.target.closest("[data-bg]");if(!t)return;S.bg=t.dataset.bg;saveS();paintBg();applyPv()});
 /* مكتبة الخطوط: بطاقات بمعاينة حية لكل خط، تحميل كسول عند الظهور، والنقر يجعله خط الموقع كله */

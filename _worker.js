@@ -1507,8 +1507,9 @@ const app = {
 // إزالة رؤوس CORS التي يضيفها استضافة الصفحات للملفات الساكنة — الواجهة والـAPI على نفس الأصل
 function stripCors(h) { for (const k of ['access-control-allow-origin', 'access-control-allow-methods', 'access-control-allow-headers', 'access-control-expose-headers', 'access-control-allow-credentials']) h.delete(k); }
 const HDR = {
+  // الجولة 36 (بأمر المالك 4:58 م عبر main): إزالة unsafe-inline من style-src أيضًا — التنسيقات المضمّنة صارت كلاسات في themes.css، وتنسيقات JS تُطبَّق عبر CSSOM
   // الجولة 35 (بأمر المالك 4:38 م عبر main): إزالة unsafe-inline من script-src — كل سكربت مضمّن في الصفحات صار مسموحًا ببصمة sha256 (5 بصمات فقط)، ولا eval ولا Function في الواجهة
-  'content-security-policy': "default-src 'self'; script-src 'self' 'sha256-tpOgfyNLIGRGm2Yu8AjprSTDPYT1Qk9R2acG+0UwoUE=' 'sha256-Y3a7QE3D+ZpR/WStNf7vdYOQICHVmsp1oFgwrA9g9Ow=' 'sha256-DO1ktTF5uKIsEHYHthbGGRsdQMffSr/O3T1H4cB9UnE=' 'sha256-wvunWxO5TNOa64HF2AipeEy2tKufP38XJ9tZicXMRBw=' 'sha256-jvo3IgPTq7XUcszCg3lAy17l8Jppuaw5tlWseLfFAVY='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; media-src 'self'; worker-src 'self'; manifest-src 'self'",
+  'content-security-policy': "default-src 'self'; script-src 'self' 'sha256-tpOgfyNLIGRGm2Yu8AjprSTDPYT1Qk9R2acG+0UwoUE=' 'sha256-Y3a7QE3D+ZpR/WStNf7vdYOQICHVmsp1oFgwrA9g9Ow=' 'sha256-DO1ktTF5uKIsEHYHthbGGRsdQMffSr/O3T1H4cB9UnE=' 'sha256-wvunWxO5TNOa64HF2AipeEy2tKufP38XJ9tZicXMRBw=' 'sha256-jvo3IgPTq7XUcszCg3lAy17l8Jppuaw5tlWseLfFAVY='; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; media-src 'self'; worker-src 'self'; manifest-src 'self'",
   'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin',
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
   // الجولة 35: includeSubDomains بلا preload (بأمر المالك)

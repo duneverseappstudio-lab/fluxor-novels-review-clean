@@ -232,3 +232,18 @@ body.menuopen main{opacity:.35;pointer-events:none}
 .setc h3{margin:0 0 8px;color:#ffe9a8;font-size:1rem}
 .sced{display:flex;flex-wrap:wrap;gap:6px;padding:4px 0 10px;align-items:center}
 .scitem{background:#081226;border:1px dashed #1e2c52;border-radius:12px;padding:10px;margin:8px 0;display:flex;flex-direction:column;gap:6px}
+
+/* الجولة 33 (بموافقة المالك 4:00 م): شريط علوي سليم على شاشات الهاتف بكل اللغات — العنوان لا يلتف ولا يخرج، والوصف يختفي عند الضيق */
+@media(max-width:700px){
+  header.top{height:56px;padding:0 10px;gap:6px;min-width:0}
+  header.top .brand{min-width:0;flex:1 1 auto;overflow:hidden;gap:8px}
+  header.top .brand>div{min-width:0;flex:1 1 auto}
+  header.top .brand b{font-size:15px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;display:block}
+  header.top .brand small{display:none}
+  header.top .lg2{height:34px}
+  header.top .burger{flex:0 0 auto;width:38px;height:34px;margin-left:0;margin-inline-start:auto}
+  header.top .tn,header.top .tb,header.top .srch{display:none}
+  .adbar{font-size:11px;padding:0 8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+}
+@media(max-width:380px){ header.top .brand b{font-size:13px} header.top .lg2{height:30px} }
+html.ltr header.top .brand,html.ltr header.top .brand b{direction:ltr;text-align:left}

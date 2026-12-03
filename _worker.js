@@ -281,6 +281,7 @@ const app = {
         let imt;
         const ikey = req.headers.get('x-internal-key') || '';
         if (!env.INTERNAL_KEY || !(await seq(ikey, String(env.INTERNAL_KEY)))) return json({ error: 'forbidden' }, 403);
+        { const _b = await bucket(env, 'int:' + ip, 300, 3600e3); if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }   // الجولة 25 (تدقيق r22 C-2): حد معدل على كل النقاط الداخلية
         // مسح كل طلبات الشحن القديمة (بأمر المالك 1-12): حذف كامل مع إرجاع عدد المحذوف
         // حذف رواية بمسار الأدمن دون جلسة (بأمر المالك 1-12 14:12): نفس منطق حذف الأدمن — السبب إجباري ويُسجَّل في deletion_log بدور admin
         if (p === '/api/internal/delete-novel' && m === 'POST') {
@@ -307,6 +308,7 @@ const app = {
           if (!row) return json({ error: 'not_found' }, 404);
           if (row.status === 'PAID') return json({ ok: true, already: true });
           if (row.status === 'REFUNDED' || row.status === 'CANCELLED') return json({ error: 'bad_state', status: row.status }, 409);
+          if (Number(row.test) === 1) return json({ error: 'bad_state', reason: 'test_payment' }, 409);   // الجولة 25 (تدقيق r22 C-3): دفعة الوضع التجريبي لا تُقيَّد نقاطاً حقيقية أبداً
           if (b.success !== true) return json({ error: 'not_success' }, 400);
           if (String(b.currency) !== 'EGP' || Number(b.amount_egp) !== row.egp) return json({ error: 'mismatch' }, 409);
           const ref = String(b.provider_ref || '').slice(0, 80);
@@ -432,7 +434,12 @@ const app = {
           if (!good) { const _la = await bucket(env, 'loginu:' + b.username.toLowerCase().slice(0, 40), 30, 900e3); if (!_la.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_la.retry) }); return json({ error: 'bad_login' }, 401); }   // مراجعة الرقم الثاني 3-12: سقف عالمي لكل اسم لدخول الأدمن مثل مسار المستخدمين
           let a = await env.DB.prepare("SELECT id FROM users WHERE username=?").bind(b.username).first();
           if (!a) { const r = await env.DB.prepare("INSERT INTO users(username,salt,hash,role,pro,created) VALUES(?,?,?,'admin',1,?)").bind(b.username, 'x', 'x', Date.now()).run(); a = { id: r.meta.last_row_id }; }
-          else await env.DB.prepare("UPDATE users SET role='admin' WHERE id=?").bind(a.id).run();
+          else {
+            // الجولة 25 (تدقيق r22 H-5): لا تُمنح صفة الأدمن إلا لصف أنشأه مسار الأدمن نفسه (salt='x') أو لصف أدمن قائم — حساب سجّله مستخدم بهذا الاسم لا يُرقّى
+            await env.DB.prepare("UPDATE users SET role='admin' WHERE id=? AND (salt='x' OR role='admin')").bind(a.id).run();
+            const _ar = await env.DB.prepare('SELECT role FROM users WHERE id=?').bind(a.id).first();
+            if (!_ar || _ar.role !== 'admin') return json({ error: 'admin_name_conflict' }, 409);
+          }
           return json({ ok: true, role: 'admin' }, 200, await session(env, a.id));
         }
         const u = await env.DB.prepare("SELECT id,salt,hash,role,iters FROM users WHERE lower(username)=lower(?) AND salt!='x'").bind(b.username).first();

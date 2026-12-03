@@ -64,10 +64,29 @@ function tierRank(u) {
   return (u.pro_until > Date.now() && u.pro_tier) ? TIER_ORDER.indexOf(normTier(u.pro_tier)) + 1 : 0;
 }
 const LOCK_ON = true; // تم تفعيل قفل الفصول بطلب المالك: القفل للمالك فقط، والقارئ يدفع نقاط للفتح
+// الجولة 16: تطبيع IPv6 إلى بادئة /64 في مفاتيح حدود المعدل — تدوير العناوين داخل الشبكة الواحدة لا يفتح حدوداً جديدة
+function ipKey(ip) {
+  if (ip.indexOf(':') === -1) return ip;
+  // الجولة 17: توسيع «::» قبل القص حتى لا تنكسر البادئات المضغوطة داخل أول 64 بت
+  let head = ip, tail = '';
+  const dc = ip.indexOf('::');
+  if (dc !== -1) { head = ip.slice(0, dc); tail = ip.slice(dc + 2); }
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const full = h.concat(Array(Math.max(0, 8 - h.length - t.length)).fill('0'), t);
+  return full.slice(0, 4).join(':') + '::/64';
+}
 let ready = false;
 // تهيئة قاعدة البيانات مرة واحدة لكل تشغيل: إنشاء الجداول وإضافة الأعمدة الناقصة
 async function init(env) {
   if (ready) return;
+  // الجولة 15 P1: حارس نسخة المخطط — التهيئة الكاملة عند تغيّر النسخة فقط، وإلا مسار خفيف (تنظيفات رخيصة فقط) بدل عشرات الاستعلامات لكل طلب
+  const _sv = await env.DB.prepare("SELECT v FROM settings WHERE k='schema_v'").first().catch(() => null);
+  if (_sv && _sv.v === '16') {
+    await env.DB.batch([env.DB.prepare("DELETE FROM sessions WHERE token NOT LIKE 'h:%'"), env.DB.prepare('DELETE FROM sessions WHERE expires<?').bind(Date.now()), env.DB.prepare('DELETE FROM rl2 WHERE ts<?').bind(Date.now() - 864e5)]);
+    ready = true;
+    return;
+  }
   await env.DB.batch(SCHEMA.map(s => env.DB.prepare(s)));
   await env.DB.prepare("DELETE FROM sessions WHERE token NOT LIKE 'h:%'").run();
   await env.DB.prepare('DELETE FROM rl2 WHERE ts<?').bind(Date.now() - 864e5).run();
@@ -85,7 +104,7 @@ async function init(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS payments(order_id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, kind TEXT NOT NULL, usd_cents INTEGER NOT NULL, egp INTEGER NOT NULL, points INTEGER NOT NULL DEFAULT 0, novel_id TEXT, author_id INTEGER, status TEXT NOT NULL DEFAULT 'CREATED', provider TEXT NOT NULL DEFAULT 'paymob', provider_ref TEXT, created INTEGER NOT NULL, updated INTEGER NOT NULL)").run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT)').run();
   await env.DB.prepare("INSERT OR IGNORE INTO settings(k,v) VALUES('usd_egp','50')").run();
-  for (const q of ['ALTER TABLE novels ADD COLUMN genre TEXT','ALTER TABLE chapters ADD COLUMN locked INTEGER NOT NULL DEFAULT 0','ALTER TABLE chapters ADD COLUMN points_price INTEGER NOT NULL DEFAULT 0','ALTER TABLE users ADD COLUMN points INTEGER NOT NULL DEFAULT 100','ALTER TABLE transfers ADD COLUMN kind TEXT','ALTER TABLE transfers ADD COLUMN credited INTEGER','ALTER TABLE transfers ADD COLUMN novel_id TEXT','ALTER TABLE chapters ADD COLUMN lock_until INTEGER','ALTER TABLE payments ADD COLUMN test INTEGER NOT NULL DEFAULT 1']) { try { await env.DB.prepare(q).run(); } catch {} }
+  for (const q of ['ALTER TABLE novels ADD COLUMN genre TEXT','ALTER TABLE chapters ADD COLUMN locked INTEGER NOT NULL DEFAULT 0','ALTER TABLE chapters ADD COLUMN points_price INTEGER NOT NULL DEFAULT 0','ALTER TABLE users ADD COLUMN points INTEGER NOT NULL DEFAULT 100','ALTER TABLE transfers ADD COLUMN kind TEXT','ALTER TABLE transfers ADD COLUMN credited INTEGER','ALTER TABLE transfers ADD COLUMN novel_id TEXT','ALTER TABLE chapters ADD COLUMN lock_until INTEGER','ALTER TABLE payments ADD COLUMN test INTEGER NOT NULL DEFAULT 1','ALTER TABLE users ADD COLUMN iters INTEGER']) { try { await env.DB.prepare(q).run(); } catch {} }
   // عمود test في payments: القيمة الافتراضية 1 لأن كل العمليات الموجودة وقت إضافته تجريبية (وضع المحاكاة)؛ أي مسار إدراج جديد يحدد test صراحة (الحقيقي=0) — بندا إجمالي الدعم بأمر المالك 1-12
   // تعبئة أولية لتصنيفات الروايات الحالية من عمود genre القديم (idempotent)
   try { await env.DB.prepare("INSERT OR IGNORE INTO novel_genres(novel_id,genre) SELECT id,genre FROM novels WHERE genre IS NOT NULL AND genre<>''").run(); } catch {}
@@ -128,15 +147,25 @@ async function init(env) {
   await env.DB.prepare('DELETE FROM idem WHERE result IS NOT NULL AND ts<?').bind(Date.now() - 7 * 864e5).run();   // احتفاظ آمن: نتائج المفاتيح المكتملة تُحفظ أسبوعاً (المراجعة 4 P1-04)
   // فهارس ثانوية للاستعلامات المتكررة (المراجعة 3 P2-06)
   for (const ix of ['CREATE INDEX IF NOT EXISTS ix_ledger_user ON points_ledger(user_id,ts)','CREATE INDEX IF NOT EXISTS ix_transfers_from ON transfers(from_id,ts)','CREATE INDEX IF NOT EXISTS ix_transfers_to ON transfers(to_id,ts)','CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions(user_id)','CREATE INDEX IF NOT EXISTS ix_sessions_exp ON sessions(expires)','CREATE INDEX IF NOT EXISTS ix_novels_author ON novels(author_id)','CREATE INDEX IF NOT EXISTS ix_novels_status ON novels(status,created)']) { try { await env.DB.prepare(ix).run(); } catch (ixe) { console.warn('index_failed', ix.slice(0, 60), String(ixe)); } }   // ix_unlocks_user أُزيل لأنه يكرر فهرس المفتاح الأساسي، وفشل الإنشاء يُسجل ولا يُبتلع (المراجعة 4 P2-06)
+  // الجولة 16: عمود مرجع الطلب في الدفتر (يكسر تصادم الميلي ثانية في الشراء)، وفهرس فريد على اسم المستخدم بلا حالة أحرف، وجدولا حصص الترجمة مرة واحدة هنا بدل كل طلب
+  try { await env.DB.prepare('ALTER TABLE points_ledger ADD COLUMN ref TEXT').run(); } catch {}
+  let idxOk = true;
+  try { await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS ux_users_lc ON users(lower(username))').run(); } catch (uxe) { idxOk = false; console.warn('ux_users_lc_failed', String(uxe)); }   // فشله يعني تكراراً قائماً بحالة أحرف مختلفة — يُفحص ولا يُسقط الموقع
+  try { await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS ux_ledger_pro_ref ON points_ledger(ref) WHERE kind='pro' AND ref IS NOT NULL").run(); } catch (uxe2) { console.warn('ux_ledger_pro_ref_failed', String(uxe2)); }   // الجولة 17: مرجع الشراء فريد — إعادة مفتاح قديم تُسقط الدفعة كلها بدل خصم ثانٍ بلا قيد
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS ai_day(d TEXT PRIMARY KEY, n INTEGER NOT NULL)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS ai_user_day(user_id INTEGER NOT NULL, d TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(user_id,d))').run();
+  // الجولة 17: لا يتقدم رقم النسخة لو فشل فهرس الاسم الفريد، فيُعاد بناؤه في التشغيل التالي
+  await env.DB.prepare("INSERT INTO settings(k,v) VALUES('schema_v',?) ON CONFLICT(k) DO UPDATE SET v=?").bind(idxOk ? '16' : '15', idxOk ? '16' : '15').run();
   ready = true;
 }
 const json = (o, status = 200, h = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...h } });
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
-// اشتقاق تجزئة كلمة المرور بخوارزمية PBKDF2 مع ملح
-async function pbkdf2(pw, saltHex) {
+// اشتقاق تجزئة كلمة المرور بخوارزمية PBKDF2 مع ملح — التكرارات لكل مستخدم وتُرفع تدريجيًا عند كل دخول ناجح (الجولة 14)
+const PBK_ITERS = 100000;   // الحد الأقصى المدعوم في WebCrypto على Workers (أعلى منه يرمي NotSupportedError) — عمود iters يسمح بالرفع مستقبلاً دون تغيير مخطط
+async function pbkdf2(pw, saltHex, iters) {
   const salt = new Uint8Array(saltHex.match(/../g).map(h => parseInt(h, 16)));
   const key = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveBits']);
-  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 100000 }, key, 256));
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iters || 100000 }, key, 256));
 }
 // توليد نص عشوائي سداسي عشري
 function rnd(n) { return hex(crypto.getRandomValues(new Uint8Array(n))); }
@@ -163,7 +192,13 @@ async function sha(s) { return 'h:' + hex(await crypto.subtle.digest('SHA-256', 
 // جلب المستخدم الحالي من كوكي الجلسة (الأدمن رصيده غير محدود)
 async function me(req, env) {
   const t = cookie(req, 'gw'); if (!t || !/^[0-9a-f]{64}$/.test(t)) return null;
-  const r = effSub(await env.DB.prepare('SELECT u.id,u.username,u.role,u.pro,u.pro_tier,u.pro_until,u.next_tier,u.next_until,u.frac,u.points FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?').bind(await sha(t), Date.now()).first());
+  const r0 = await env.DB.prepare('SELECT u.id,u.username,u.role,u.pro,u.pro_tier,u.pro_until,u.next_tier,u.next_until,u.frac,u.points,u.created FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?').bind(await sha(t), Date.now()).first();
+  // الجولة 15 P2: ترقية مؤجلة حان موعدها تُفعَّل كسولاً هنا بتحديث حارس (CAS) — أول طلب بعد انتهاء الباقة القديمة يُظهر الجديدة
+  if (r0 && r0.next_tier && (r0.next_until | 0) > Date.now() && !((r0.pro_until | 0) > Date.now())) {
+    const _st = await env.DB.prepare("UPDATE users SET pro_tier=next_tier, pro_until=next_until, next_tier=NULL, next_until=0 WHERE id=? AND COALESCE(next_tier,'')=? AND COALESCE(next_until,0)=? AND NOT (COALESCE(pro_until,0)>?)").bind(r0.id, r0.next_tier, r0.next_until, Date.now()).run();
+    if (_st.meta && _st.meta.changes > 0) { r0.pro_tier = r0.next_tier; r0.pro_until = r0.next_until; r0.next_tier = null; r0.next_until = 0; }
+  }
+  const r = effSub(r0);
   if (r && r.role === 'admin') { r.points = null; r.unlimited = true; }
   return r;
 }
@@ -171,7 +206,7 @@ async function me(req, env) {
 async function bucket(env, key, max, windowMs) {
   const now = Date.now(), rate = max / windowMs;
   // تحديث مشروط بالقيمة المقروءة (CAS): إن تغيّر السطر بين القراءة والكتابة يفشل التحديث وتُعاد المحاولة، فلا استهلاك مزدوج تحت التزامن (2-12)
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 8; attempt++) {   // الجولة 15: محاولات أوفى تحت التزامن
     const r = await env.DB.prepare('SELECT tokens, ts FROM rl2 WHERE k=?').bind(key).first();
     if (!r) {
       try { await env.DB.prepare('INSERT INTO rl2(k,tokens,ts) VALUES(?,?,?)').bind(key, max - 1, now).run(); return { ok: true, retry: 0 }; } catch { continue; }   // صف أنشأه طلب متزامن: أعد القراءة
@@ -217,14 +252,15 @@ async function setRecovery(env, uid) { const c = newCode(), salt = rnd(16), hash
 const slug = s => 'n' + rnd(5);
 
 const app = {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     const p = url.pathname;
     if (!p.startsWith('/api/')) {
       const pn = p.replace(/\/index\.html$/, '/').replace(/\.html$/, '').replace(/(.)\/$/, '$1');
       const isPage = !/\.[a-z0-9]+$/i.test(p) || /\.html$/i.test(p);
       const res = await env.ASSETS.fetch(req);
-      if (env.DB && /\.html$|\/$/.test(p)) { try { await init(env); const d = new Date().toISOString().slice(0, 10); await env.DB.prepare('INSERT INTO visits(day,n) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET n=n+1').bind(d).run(); } catch {} }
+      // الجولة 18: عدّاد الزيارات في الخلفية — صف ساخن واحد لا يُنتظر قبل تقديم صفحة ساكنة
+      if (env.DB && /\.html$|\/$/.test(p)) { const _vw = (async () => { try { await init(env); const d = new Date().toISOString().slice(0, 10); await env.DB.prepare('INSERT INTO visits(day,n) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET n=n+1').bind(d).run(); } catch {} })(); if (ctx && ctx.waitUntil) ctx.waitUntil(_vw); else await _vw; }
       if (!res.headers.get('content-type')) {
         const ext = (p.match(/\.([a-z0-9]+)$/i) || [])[1];
         const t = { js: 'text/javascript', css: 'text/css', json: 'application/json', png: 'image/png', jpg: 'image/jpeg', svg: 'image/svg+xml', ico: 'image/x-icon' }[(ext || '').toLowerCase()] || 'text/html';
@@ -243,9 +279,9 @@ const app = {
       // [redacted for public review: internal service endpoints]
       // المستخدم الحالي
       if (p === '/api/me') return json({ user });
-      const ip = req.headers.get('cf-connecting-ip') || 'x';
+      const ip = ipKey(req.headers.get('cf-connecting-ip') || 'x');
       // حد عام لطلبات GET على الواجهة البرمجية لكل عنوان IP (ضد السحب الآلي المكثف)
-      if (m === 'GET') { const _g = await bucket(env, 'g:' + ip, 400, 3600e3); if (!_g.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_g.retry) }); }
+      if (m === 'GET' && !/^\/api\/covers\//.test(url.pathname) && !/\/chapters\/\d+$/.test(url.pathname)) { const _g = await bucket(env, 'g:' + ip, 3000, 3600e3); if (!_g.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_g.retry) }); }   // الجولة 15: 3000/ساعة (شبكات CGNAT) مع إعفاء الأغلفة وقراءة الفصول — لها حدودها الخاصة
       // إنشاء حساب جديد
       if (p === '/api/register' && m === 'POST') {
         { const _b = await bucket(env, 'reg:' + ip, 5, 3600e3); if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }
@@ -254,14 +290,14 @@ const app = {
         if (typeof b.password !== 'string' || b.password.length < 8) return json({ error: 'short_password' }, 400);
         if (b.password.length > 128) return json({ error: 'long_password' }, 400);
         // [redacted for public review: admin username guard]
-        if (await env.DB.prepare('SELECT 1 x FROM users WHERE lower(username)=lower(?)').bind(b.username).first()) return json({ error: 'taken' }, 409);
-        const salt = rnd(16), hash = await pbkdf2(b.password, salt);
+if (await env.DB.prepare('SELECT 1 x FROM users WHERE lower(username)=lower(?)').bind(b.username).first()) return json({ error: 'taken' }, 409);
+        const salt = rnd(16), hash = await pbkdf2(b.password, salt, PBK_ITERS);
         // إنشاء الحساب وقيد الترحيب في معاملة واحدة: لا حساب بلا قيد ولا قيد بلا حساب — المراجعة 3 P2-04
         try { await env.DB.batch([
-          env.DB.prepare("INSERT INTO users(username,salt,hash,role,created) VALUES(?,?,?,'user',?)").bind(b.username, salt, hash, Date.now()),
+          env.DB.prepare("INSERT INTO users(username,salt,hash,role,created,iters) VALUES(?,?,?,'user',?,?)").bind(b.username, salt, hash, Date.now(), PBK_ITERS),
           env.DB.prepare("INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT id,100,'welcome',? FROM users WHERE lower(username)=lower(?)").bind(Date.now(), b.username)
         ]); }
-        catch { return json({ error: 'taken' }, 409); }
+        catch (rge) { if (/unique|constraint/i.test(String(rge))) return json({ error: 'taken' }, 409); console.warn('register_failed', String(rge)); return json({ error: 'failed' }, 500); }   // الجولة 17: أعطال D1 العابرة لا تظهر كأن الاسم محجوز
         const r = await env.DB.prepare('SELECT id FROM users WHERE lower(username)=lower(?)').bind(b.username).first();
         const code = await setRecovery(env, r.id);
         return json({ ok: true, code }, 200, await session(env, r.id));
@@ -271,17 +307,17 @@ const app = {
         { const _b = await bucket(env, 'rec:' + ip, 8, 3600e3); if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }
         const b = await body(req);
         if (typeof b.username !== 'string' || typeof b.code !== 'string' || typeof b.password !== 'string') return json({ error: 'bad_code' }, 400);
-        { const _b = await bucket(env, 'recu:' + b.username.toLowerCase().slice(0, 40), 5, 3600e3); if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }
+        { const _b = await bucket(env, 'recu:' + b.username.toLowerCase().slice(0, 40) + ':' + ip, 5, 3600e3); if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }   // الجولة 15: المفتاح لكل اسم+عنوان
         if (b.password.length < 8) return json({ error: 'short_password' }, 400);
         if (b.password.length > 128) return json({ error: 'long_password' }, 400);
         const u = await env.DB.prepare("SELECT id,rec_salt,rec_hash FROM users WHERE lower(username)=lower(?) AND salt!='x'").bind(b.username).first();
         const c = normCode(b.code);
         if (!u || !u.rec_hash || c.length !== 16) { await pbkdf2(c, '00112233445566778899aabbccddeeff'); return json({ error: 'bad_code' }, 401); }
         if (!(await seq(await pbkdf2(c, u.rec_salt), u.rec_hash))) return json({ error: 'bad_code' }, 401);
-        const salt = rnd(16), hash = await pbkdf2(b.password, salt);
+        const salt = rnd(16), hash = await pbkdf2(b.password, salt, PBK_ITERS);
         // استهلاك الرمز بتحديث مشروط ببصمته القديمة: طلبان متزامنان لا ينجحان معاً
         // استهلاك الرمز في تحديث كلمة المرور نفسه: لا يبقى صالحاً لو فشل ما بعده — المراجعة 3 P2-03
-        const uw = await env.DB.prepare('UPDATE users SET salt=?,hash=?,rec_salt=NULL,rec_hash=NULL WHERE id=? AND rec_hash=?').bind(salt, hash, u.id, u.rec_hash).run();
+        const uw = await env.DB.prepare('UPDATE users SET salt=?,hash=?,iters=?,rec_salt=NULL,rec_hash=NULL WHERE id=? AND rec_hash=?').bind(salt, hash, PBK_ITERS, u.id, u.rec_hash).run();
         if (!(uw.meta && uw.meta.changes > 0)) return json({ error: 'bad_code' }, 401);
         await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id).run();
         const nc = await setRecovery(env, u.id);
@@ -291,12 +327,15 @@ const app = {
       if (p === '/api/login' && m === 'POST') {
         { const _b = await bucket(env, 'login:' + ip, 20, 900e3); if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }
         const b = await body(req);
-        { const _b = typeof b.username === 'string' ? await bucket(env, 'loginu:' + b.username.toLowerCase().slice(0, 40), 10, 900e3) : { ok: true }; if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }
+        { const _b = typeof b.username === 'string' ? await bucket(env, 'loginu:' + b.username.toLowerCase().slice(0, 40) + ':' + ip, 10, 900e3) : { ok: true }; if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }   // الجولة 15: المفتاح لكل اسم+عنوان فلا يُخنق مستخدمو شبكة واحدة
         if (typeof b.username !== 'string' || typeof b.password !== 'string' || b.password.length > 128) return json({ error: 'bad_login' }, 400);
           // [redacted for public review: admin bootstrap]
-        const u = await env.DB.prepare("SELECT id,salt,hash,role FROM users WHERE lower(username)=lower(?) AND salt!='x'").bind(b.username).first();
-        if (!u) { await pbkdf2(b.password, '00112233445566778899aabbccddeeff'); return json({ error: 'bad_login' }, 401); }
-        if (!(await seq(await pbkdf2(b.password, u.salt), u.hash))) return json({ error: 'bad_login' }, 401);
+const u = await env.DB.prepare("SELECT id,salt,hash,role,iters FROM users WHERE lower(username)=lower(?) AND salt!='x'").bind(b.username).first();
+        // الجولة 17: سقف اسم المستخدم يُستهلك عند فشل كلمة المرور فقط، فلا يستطيع مهاجم قفل حساب معروف بطلبات رخيصة
+        if (!u) { await pbkdf2(b.password, '00112233445566778899aabbccddeeff'); const _lu = await bucket(env, 'loginuu:' + b.username.toLowerCase().slice(0, 40), 30, 900e3); if (!_lu.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_lu.retry) }); return json({ error: 'bad_login' }, 401); }
+        const uit = u.iters || 100000;
+        if (!(await seq(await pbkdf2(b.password, u.salt, uit), u.hash))) { const _lu = await bucket(env, 'loginuu:' + b.username.toLowerCase().slice(0, 40), 30, 900e3); if (!_lu.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_lu.retry) }); return json({ error: 'bad_login' }, 401); }
+        if (uit < PBK_ITERS) { try { const ns2 = rnd(16), nh2 = await pbkdf2(b.password, ns2, PBK_ITERS); await env.DB.prepare('UPDATE users SET salt=?,hash=?,iters=? WHERE id=? AND salt=?').bind(ns2, nh2, PBK_ITERS, u.id, u.salt).run(); } catch (rh) { console.warn('rehash_failed', String(rh)); } }   // رفع التكلفة تدريجيًا عند الدخول الناجح دون تغيير كلمة المرور — الجولة 14
         await refundRetry(env, u);   // إعادة محاولة أي استردادات معلقة من أعطال سابقة
         return json({ ok: true, role: u.role }, 200, await session(env, u.id));
       }
@@ -314,7 +353,7 @@ const app = {
         const am = pgOn ? /^(\d{1,16}):([\w-]{1,60})$/.exec(url.searchParams.get('after') || '') : null;
         const pgW = am ? ' AND (n.created>? OR (n.created=? AND n.id>?))' : '';
         const pgB = [Date.now()].concat(am ? [+am[1], +am[1], am[2]] : []).concat(pgOn ? [pgN] : []);
-        const r = await env.DB.prepare("SELECT n.id,n.created,n.title,n.synopsis,n.lang,n.author_name,n.views,n.cover,n.is_test,n.completed,(SELECT COUNT(*) FROM chapters c WHERE c.novel_id=n.id AND (c.publish_at IS NULL OR c.publish_at<=?)) AS chapters,(SELECT group_concat(g.genre,' · ') FROM novel_genres g WHERE g.novel_id=n.id) AS genres,(SELECT CASE WHEN u.role='admin' THEN 1 ELSE 0 END FROM users u WHERE u.id=n.author_id) AS author_admin FROM novels n WHERE n.status='published'" + pgW + " ORDER BY n.created, n.id" + (pgOn ? ' LIMIT ?' : '')).bind(...pgB).all();
+        const r = await env.DB.prepare("SELECT n.id,n.created,n.title,n.synopsis,n.lang,n.author_name,n.views,n.cover,n.is_test,n.completed,(SELECT COUNT(*) FROM chapters c WHERE c.novel_id=n.id AND (c.publish_at IS NULL OR c.publish_at<=?)) AS chapters,(SELECT group_concat(g.genre,' · ') FROM novel_genres g WHERE g.novel_id=n.id) AS genres,(SELECT CASE WHEN u.role='admin' THEN 1 ELSE 0 END FROM users u WHERE u.id=n.author_id) AS author_admin FROM novels n WHERE n.status='published' AND n.is_test=0" + pgW + " ORDER BY n.created, n.id" + (pgOn ? ' LIMIT ?' : '')).bind(...pgB).all();
         let list = r.results;
         if (LG) {
           const tr = await env.DB.prepare('SELECT novel_id,title,synopsis FROM novel_tr WHERE lang=?').bind(LG).all();
@@ -379,6 +418,7 @@ const app = {
       }
       if (p === '/api/imp/translation' && m === 'POST') {
         // استيراد ترجمة فصل كتبها وكيل الموقع بنفسه (بالمعنى): مسموح فقط لرواية IMPERATOR، ومحمي برمز سر البيئة IMP_TOKEN
+        { const _b = await bucket(env, 'imp:' + ipKey(req.headers.get('cf-connecting-ip') || 'x'), 30, 3600e3); if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }   // الجولة 15 P3: حد معدل حتى مع الرمز
         const tok = String(req.headers.get('x-imp-token') || '');
         if (!env.IMP_TOKEN || !(await seq(tok, String(env.IMP_TOKEN)))) return json({ error: 'forbidden' }, 403);   // الرمز في سر البيئة IMP_TOKEN فقط (تدوير 2-12)
         const b = await body(req);
@@ -431,8 +471,7 @@ const app = {
         }
         delete c.locked; delete c.lock_until;
         let translated = false;
-        if (LG && !(user && user.id === n.author_id)) { try { await env.DB.prepare('UPDATE tr_paid SET read=1 WHERE novel_id=? AND n=? AND lang=? AND read=0').bind(mt[1], num, LG).run(); } catch {}   /* علامة «قُرئت» تُسجَّل قبل جلب النص: لو حُذفت الرواية بينهما لا استرداد لما سُلّم محتواه — المراجعة 12 P2-08 */
-          const t = await env.DB.prepare('SELECT title,body FROM chapter_tr WHERE novel_id=? AND n=? AND lang=?').bind(mt[1], num, LG).first(); if (t && t.body) { c.title = t.title || c.title; c.body = t.body; translated = true; } }   // «قُرئت»: أي قارئ فتح الفصل المترجم
+        if (LG && !(user && user.id === n.author_id)) { try { const rb2 = await env.DB.batch([env.DB.prepare('UPDATE tr_paid SET read=1 WHERE novel_id=? AND n=? AND lang=? AND read=0').bind(mt[1], num, LG), env.DB.prepare('SELECT title,body FROM chapter_tr WHERE novel_id=? AND n=? AND lang=?').bind(mt[1], num, LG)]); const t = rb2[1].results && rb2[1].results[0]; if (t && t.body) { c.title = t.title || c.title; c.body = t.body; translated = true; } } catch {} }   /* علامة «قُرئت» وجلب النص في معاملة ذرية واحدة: حذف الرواية المتزامن إما يسبقهما معًا (فلا علامة قراءة بلا محتوى، ويسترد المستخدم) أو يليهما (فالمحتوى سُلّم فعلًا ولا استرداد) — الجولة 14 (تكملة المراجعة 12 P2-08) */
         if (num === 1 && n.status === 'published' && user && user.id !== n.author_id && realBrowser(req)) {
           // لا تُحسب المشاهدة هنا، بل لاحقاً في /viewed بعد تفاعل حقيقي في الصفحة
           const pk = await sha('p:' + mt[1] + ':u' + user.id + ':' + new Date().toISOString().slice(0, 10));
@@ -448,6 +487,7 @@ const app = {
       // إضافة/إزالة رواية من المفضلة
       if ((mt = p.match(/^\/api\/novels\/([\w-]+)\/fav$/)) && m === 'POST') {
         if (!user) return json({ error: 'login_required' }, 401);
+        { const _nv = await env.DB.prepare("SELECT 1 x FROM novels WHERE id=? AND status='published'").bind(mt[1]).first(); if (!_nv) return json({ error: 'not_found' }, 404); }   // الجولة 15 P3: لا مفضلة لرواية غير موجودة
         const ex = await env.DB.prepare('SELECT 1 x FROM favorites WHERE user_id=? AND novel_id=?').bind(user.id, mt[1]).first();
         if (ex) await env.DB.prepare('DELETE FROM favorites WHERE user_id=? AND novel_id=?').bind(user.id, mt[1]).run();
         else await env.DB.prepare('INSERT INTO favorites(user_id,novel_id) VALUES(?,?)').bind(user.id, mt[1]).run();
@@ -497,32 +537,51 @@ const app = {
         const nv = await env.DB.prepare("SELECT id,title,author_id,status FROM novels WHERE id=?").bind(mt[1]).first();
         if (!nv || nv.status !== 'published' || !nv.author_id) return json({ error: 'not_found' }, 404);
         if (nv.author_id === user.id) return json({ error: 'own_novel' }, 400);
-        const au = effSub(await env.DB.prepare('SELECT role,pro,pro_tier,pro_until,next_tier,next_until,frac FROM users WHERE id=?').bind(nv.author_id).first());
-        const cut = supportCut(au);   // حصة الموقع 30% لغير VIP، ولكُتّاب VIP حسب باقتهم من 20% حتى 0% (بأمر المالك 1-12)
-        const spS = splitShare(amt, cut, au && au.frac), cr = spS.credited;   // لم يعد التقريب ضد الكاتب: الكسر يُرحَّل للدفعة التالية (قرار المالك «أ»)
+        if (Date.now() - (user.created || 0) < MIN_ACCOUNT_AGE) return json({ error: 'too_new' }, 403);   // الجولة 15 P1: لا دعم من حساب أحدث من 24 ساعة (حماية من تفريغ مكافآت الترحيب)
+        { const _pd = await env.DB.prepare("SELECT COALESCE(SUM(amount),0) s FROM transfers WHERE from_id=? AND to_id=? AND kind='support' AND ts>=?").bind(user.id, nv.author_id, Date.now() - 864e5).first(); if ((_pd ? _pd.s : 0) + amt > 5000) return json({ error: 'pair_cap' }, 429); }   // الجولة 15 P1: سقف 5000 نقطة يومياً لكل زوج مرسل/كاتب
         // منع تكرار طلب الدعم بنفس المفتاح — المراجعة 3 P1-04
         if (!(b && typeof b.req_key === 'string' && /^[\w-]{8,64}$/.test(b.req_key))) return json({ error: 'key_required' }, 400);   // المفتاح إلزامي في المسارات المالية — المراجعة 7 P2
         { const iw = await idemWrap(env, b, user.id, 'support', mt[1]+'|'+String(b.amount||'')); if (iw.conflict) return json({ error: 'idempotency_conflict' }, 409); if (iw.hit === 'PENDING') return json({ error: 'in_progress' }, 409); if (iw.hit) return json({ ...iw.hit, dedup: true }); var iks = iw.k, iwo = iw.o; }
-        // معاملة واحدة: كل قيد مشروط بكفاية رصيد المرسل وملكية هذا الطلب للمفتاح، والخصم آخر خطوة — إن قصُر الرصيد أو تحرر المفتاح لم يتغير شيء — المراجعة 5 P1-04
-        const G2 = (user.role !== 'admin' ? 'EXISTS(SELECT 1 FROM users WHERE id=? AND points>=?)' : '1=1') + (iks ? ' AND EXISTS(SELECT 1 FROM idem WHERE k=? AND owner=?)' : '');
-        const gB = [...(user.role !== 'admin' ? [user.id, amt] : []), ...(iks ? [iks, iwo] : [])];
-        const outS = { ok: true, spent: user.role === 'admin' ? 0 : amt, credited: cr };
-        try {
-          const sb = [
-            env.DB.prepare('UPDATE users SET points=points+?, frac=? WHERE id=? AND ' + G2).bind(cr, spS.frac, nv.author_id, ...gB),
-            env.DB.prepare('INSERT INTO transfers(from_id,to_id,amount,ts,kind,credited,novel_id) SELECT ?,?,?,?,?,?,? WHERE ' + G2).bind(user.id, nv.author_id, amt, Date.now(), 'support', cr, nv.id, ...gB),
-            env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,?,?,? WHERE ' + G2).bind(nv.author_id, cr, 'support_credit', Date.now(), ...gB)
-          ];
-          if (user.role !== 'admin') {
-            sb.push(env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,?,?,? WHERE ' + G2).bind(user.id, -amt, 'support', Date.now(), ...gB));
-            sb.push(env.DB.prepare('UPDATE users SET points=points-? WHERE id=? AND points>=?' + (iks ? ' AND EXISTS(SELECT 1 FROM idem WHERE k=? AND owner=?)' : '')).bind(amt, user.id, amt, ...(iks ? [iks, iwo] : [])));
-          }
-          // نتيجة المفتاح تُحفظ أولاً داخل المعاملة وبنفس الحارس: الرصيد يُقيَّم قبل الخصم، وأي فشل لاحق يُسقط المعاملة كلها — المراجعة 5 P1-04
-          if (iks) sb.unshift(env.DB.prepare('UPDATE idem SET result=? WHERE k=? AND owner=? AND ' + G2).bind(JSON.stringify(outS), iks, iwo, ...gB));
-          const dS = sb.length - 1;   // قيد الخصم هو مرجع حكم كفاية الرصيد
-          const rs = await env.DB.batch(sb);
-          if (user.role !== 'admin' && !(rs[dS].meta && rs[dS].meta.changes > 0)) { await idemFail(env, iks, iwo); return json({ error: 'insufficient_points' }, 402); }
-        } catch (e) { await idemFail(env, iks, iwo); return json({ error: 'failed' }, 500); }
+        // الجولة 19: سقف الزوج انتقل داخل المعاملة (لا فحص مسبق وحده — طلبان متزامنان كانا يتجاوزانه)، وكل قيد مشروط أيضاً بقيمة frac المقروءة مع إعادة المحاولة عند تعارضها (فقد تحديث متزامن)
+        const CAPC = " AND (SELECT COALESCE(SUM(amount),0) FROM transfers WHERE from_id=? AND to_id=? AND kind='support' AND ts>=?) + ? <= 5000";
+        const outS = { ok: true, spent: user.role === 'admin' ? 0 : amt, credited: 0 };
+        let doneS = false;
+        for (let _try = 0; _try < 3 && !doneS; _try++) {
+          const au = effSub(await env.DB.prepare('SELECT role,pro,pro_tier,pro_until,next_tier,next_until,frac FROM users WHERE id=?').bind(nv.author_id).first());
+          const cut = supportCut(au);   // حصة الموقع 30% لغير VIP، ولكُتّاب VIP حسب باقتهم من 20% حتى 0% (بأمر المالك 1-12)
+          const spS = splitShare(amt, cut, au && au.frac), cr = spS.credited;   // لم يعد التقريب ضد الكاتب: الكسر يُرحَّل للدفعة التالية (قرار المالك «أ»)
+          outS.credited = cr;
+          const G2 = (user.role !== 'admin' ? 'EXISTS(SELECT 1 FROM users WHERE id=? AND points>=?)' : '1=1') + (user.role !== 'admin' ? CAPC : '') + (iks ? ' AND EXISTS(SELECT 1 FROM idem WHERE k=? AND owner=?)' : '');
+          const gB = [...(user.role !== 'admin' ? [user.id, amt, user.id, nv.author_id, Date.now() - 864e5, amt] : []), ...(iks ? [iks, iwo] : [])];
+          const FRG = ' AND EXISTS(SELECT 1 FROM users WHERE id=? AND frac=?)';
+          const gF = [nv.author_id, au && au.frac || 0];
+          try {
+            const sb = [
+              env.DB.prepare('UPDATE users SET points=points+?, frac=? WHERE id=? AND frac=? AND ' + G2).bind(cr, spS.frac, nv.author_id, au && au.frac || 0, ...gB),
+              env.DB.prepare('INSERT INTO transfers(from_id,to_id,amount,ts,kind,credited,novel_id) SELECT ?,?,?,?,?,?,? WHERE ' + G2 + FRG).bind(user.id, nv.author_id, amt, Date.now(), 'support', cr, nv.id, ...gB, ...gF),
+              env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,?,?,? WHERE ' + G2 + FRG).bind(nv.author_id, cr, 'support_credit', Date.now(), ...gB, ...gF)
+            ];
+            if (user.role !== 'admin') {
+              sb.push(env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,?,?,? WHERE ' + G2 + FRG).bind(user.id, -amt, 'support', Date.now(), ...gB, ...gF));
+              sb.push(env.DB.prepare('UPDATE users SET points=points-? WHERE id=? AND points>=?' + CAPC + (iks ? ' AND EXISTS(SELECT 1 FROM idem WHERE k=? AND owner=?)' : '') + FRG).bind(amt, user.id, amt, user.id, nv.author_id, Date.now() - 864e5, amt, ...(iks ? [iks, iwo] : []), ...gF));
+            }
+            // نتيجة المفتاح تُحفظ أولاً داخل المعاملة وبنفس الحارس: الرصيد يُقيَّم قبل الخصم، وأي فشل لاحق يُسقط المعاملة كلها — المراجعة 5 P1-04
+            if (iks) sb.unshift(env.DB.prepare('UPDATE idem SET result=? WHERE k=? AND owner=? AND ' + G2 + FRG).bind(JSON.stringify(outS), iks, iwo, ...gB, ...gF));
+            const dS = sb.length - 1;   // قيد الخصم هو مرجع حكم كفاية الرصيد
+            const aS = iks ? 1 : 0;     // قيد إضافة حصة الكاتب هو مرجع تعارض الكسر
+            const rs = await env.DB.batch(sb);
+            if (user.role !== 'admin' && !(rs[dS].meta && rs[dS].meta.changes > 0)) {
+              const _pc = await env.DB.prepare("SELECT COALESCE(SUM(amount),0) s FROM transfers WHERE from_id=? AND to_id=? AND kind='support' AND ts>=?").bind(user.id, nv.author_id, Date.now() - 864e5).first();
+              if ((_pc ? _pc.s : 0) >= 5000) { await idemFail(env, iks, iwo); return json({ error: 'pair_cap' }, 429); }
+              const _bal = await env.DB.prepare('SELECT points FROM users WHERE id=?').bind(user.id).first();
+              if (_bal && _bal.points >= amt) continue;   // الرصيد كافٍ إذاً التعارض على الكسر — أعد المحاولة بقراءة جديدة
+              await idemFail(env, iks, iwo); return json({ error: 'insufficient_points' }, 402);
+            }
+            if (!(rs[aS].meta && rs[aS].meta.changes > 0)) continue;   // تعارض كسر متزامن: لم يُطبق شيء (كل القيود مشروطة به) — أعد بقراءة جديدة
+            doneS = true;
+          } catch (e) { await idemFail(env, iks, iwo); return json({ error: 'failed' }, 500); }
+        }
+        if (!doneS) { await idemFail(env, iks, iwo); return json({ error: 'state_changed' }, 409); }
         return json(outS);
       }
       // تحويل نقاط بين الحسابات (للأدمن أو Pro) بحد وحيد هو رصيد المرسل
@@ -574,29 +633,16 @@ const app = {
         const totViews = (mine.results || []).reduce((a, r) => a + (r.views || 0), 0);
         const ph = ids.length ? ids.map(() => '?').join(',') : "''";
         const one = async (sql, ...a) => { const r = await env.DB.prepare(sql).bind(...a).first(); return r && r.c ? r.c : 0; };
-        // المشاهدات حسب الفترة من بيانات حقيقية: view_log (آخر 3 أيام، مفاتيحها مجزأة فتُنسب بإعادة حساب البصمة لكل رواية/مستخدم/يوم) + عدّاد novel_views_day للأقدم
-        const uidRows = await env.DB.prepare('SELECT id FROM users').all();
-        const uids = (uidRows.results || []).map(r => r.id);
-        const todayD = ds(now), cutoffD = ds(now - 2 * 864e5);
+        // المشاهدات حسب الفترة: عدّاد novel_views_day يغطي كل الأيام (يُحدَّث مع كل مشاهدة محسوبة) — الجولة 15 P1: استعلام واحد بدل إعادة اشتقاق بصمات view_log لكل رواية×مستخدم×يوم (كان O(روايات×مستخدمين) عملية SHA لكل طلب)
         const VD = {};
         if (ids.length) {
-          const r1 = await env.DB.prepare('SELECT day,SUM(n) n FROM novel_views_day WHERE novel_id IN (' + ph + ') AND day<? GROUP BY day').bind(...ids, cutoffD).all();
+          const r1 = await env.DB.prepare('SELECT day,SUM(n) n FROM novel_views_day WHERE novel_id IN (' + ph + ') GROUP BY day').bind(...ids).all();
           (r1.results || []).forEach(r => { VD[r.day] = (VD[r.day] || 0) + r.n; });
-          const ldays = [cutoffD, ds(now - 864e5), todayD];
-          if (uids.length) {
-            const keys = [];
-            for (const nid of ids) for (const uid of uids) for (const d of ldays) keys.push([await sha('v:' + nid + ':u' + uid + ':' + d), d]);
-            for (let i = 0; i < keys.length; i += 30) {
-              const ch = keys.slice(i, i + 30);
-              const r2 = await env.DB.prepare('SELECT k,day FROM view_log WHERE k IN (' + ch.map(() => '?').join(',') + ')').bind(...ch.map(x => x[0])).all();
-              (r2.results || []).forEach(row => { VD[row.day] = (VD[row.day] || 0) + 1; });
-            }
-          }
         }
         const viewsW = (a, b) => { let v = 0; const t0 = Date.parse(ds(a) + 'T00:00:00Z'), t1 = Date.parse(ds(b - 1) + 'T00:00:00Z'); for (let t = t0; t <= t1; t += 864e5) { const d = ds(t); if (VD[d]) v += VD[d]; } return v; };  // النافذة تشمل كل الأيام التي تلمسها (دقة يومية)
         const supW = (a, b) => one("SELECT COALESCE(SUM(credited),0) c FROM transfers WHERE to_id=? AND kind='support' AND ts>=? AND ts<?", user.id, a, b);
         const topW = (a, b) => one("SELECT COALESCE(SUM(points),0) c FROM topup_requests WHERE user_id=? AND status='confirmed' AND ts>=? AND ts<?", user.id, a, b);
-        const spendW = (a, b) => one('SELECT (SELECT COALESCE(SUM(paid),0) FROM chapter_unlocks WHERE user_id=? AND ts>=? AND ts<?)+(SELECT COALESCE(SUM(price),0) FROM pro_activations WHERE user_id=? AND ts>=? AND ts<?)+(SELECT COALESCE(-SUM(delta),0) FROM points_ledger WHERE user_id=? AND delta<0 AND ts>=? AND ts<?)+(SELECT COALESCE(SUM(amount),0) FROM transfers WHERE from_id=? AND ts>=? AND ts<?) c', user.id, a, b, user.id, a, b, user.id, a, b, user.id, a, b);
+        const spendW = (a, b) => one('SELECT COALESCE(-SUM(delta),0) c FROM points_ledger WHERE user_id=? AND delta<0 AND ts>=? AND ts<?', user.id, a, b);   // الجولة 15: الدفتر وحده مصدر الإنفاق — كل مسار يكتب قيداً سالباً واحداً (الفتح والدعم والباقات كانت تُحسب مرتين وثلاثاً)
         const unlW = (a, b) => one('SELECT COUNT(*) c FROM chapter_unlocks WHERE user_id=? AND ts>=? AND ts<?', user.id, a, b);
         const win = async a => ({ views: await viewsW(a, a + days * 864e5), support: await supW(a, a + days * 864e5), topup: await topW(a, a + days * 864e5), spend: await spendW(a, a + days * 864e5), unlocks: await unlW(a, a + days * 864e5) });
         const cur = await win(cut), prev = await win(prevCut);
@@ -664,29 +710,36 @@ const app = {
         const BUY_WINDOW = 5 * 864e5;
         const effEnd = Math.max(user.pro_until > now ? user.pro_until : 0, (user.next_tier && user.next_until > now) ? user.next_until : 0);
         if (effEnd - now > BUY_WINDOW) { await idemFail(env, ikw, iwo); return json({ error: 'too_early', until: effEnd, days_left: Math.ceil((effEnd - now) / 864e5) }, 400); }
-        const GA = 'EXISTS(SELECT 1 FROM users WHERE id=? AND points>=?)' + (ikw ? ' AND EXISTS(SELECT 1 FROM idem WHERE k=? AND owner=?)' : '');
-        const gA = ikw ? [ikw, iwo] : [];
+        // الجولة 15 P2: حارس CAS لحالة الباقة — يرفض الشراء لو تغيّرت الفعّالة أو المؤجلة منذ قراءة الجلسة (لا دفع على حالة قديمة)
+        const GA = 'EXISTS(SELECT 1 FROM users WHERE id=? AND points>=? AND COALESCE(pro_until,0)=? AND COALESCE(pro_tier,\'\')=? AND COALESCE(next_until,0)=? AND COALESCE(next_tier,\'\')=?)' + (ikw ? ' AND EXISTS(SELECT 1 FROM idem WHERE k=? AND owner=?)' : '');
+        const gA = [user.pro_until | 0, user.pro_tier || '', user.next_until | 0, user.next_tier || '', ...(ikw ? [ikw, iwo] : [])];
         const outA = { ok: true, tier, until: 0, spent: price };
         if (isDown) { outA.queued = true; outA.starts = user.pro_until; }
         try {
+          // الجولة 16 P0: قيد الدفتر أولاً وبحارس الحالة كاملاً، وكل قيد بعده مشروط بوجوده — فلا منح بلا خصم مهما تغيّرت الحالة أثناء الدفعة
+          const LEDG = "EXISTS(SELECT 1 FROM points_ledger WHERE user_id=? AND kind='pro' AND ref=? AND ts=?)";   // الجولتان 16-17: المرجع فريد لكل طلب وبلحظته، فلا يمر قيدٌ على قيد طلب آخر ولا إعادة مفتاح قديم
+          const gL = [user.id, ikw, now];
           const pa = [
+            env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts,ref) SELECT ?,?,?,?,? WHERE ' + GA).bind(user.id, -price, 'pro', now, ikw, user.id, price, ...gA),
+            env.DB.prepare('UPDATE users SET points=points-? WHERE id=? AND points>=? AND ' + LEDG).bind(price, user.id, price, ...gL),
             isDown
-              ? env.DB.prepare('UPDATE users SET next_tier=?,next_until=MAX(COALESCE(pro_until,0),COALESCE(next_until,0))+? WHERE id=? AND ' + GA).bind(tier, TIER_MONTH, user.id, user.id, price, ...gA)
-              : env.DB.prepare('UPDATE users SET pro_tier=?,pro_until=MAX(?,COALESCE(pro_until,0))+? WHERE id=? AND ' + GA).bind(tier, now, TIER_MONTH, user.id, user.id, price, ...gA),
+              ? env.DB.prepare('UPDATE users SET next_tier=?,next_until=MAX(COALESCE(pro_until,0),COALESCE(next_until,0))+? WHERE id=? AND ' + LEDG).bind(tier, TIER_MONTH, user.id, ...gL)
+              : env.DB.prepare('UPDATE users SET pro_tier=?,pro_until=MAX(?,COALESCE(pro_until,0))+? WHERE id=? AND ' + LEDG).bind(tier, now, TIER_MONTH, user.id, ...gL),
             env.DB.prepare(isDown
-              ? 'INSERT INTO pro_activations(user_id,tier,price,ts,until) SELECT ?,?,?,?,(SELECT next_until FROM users WHERE id=?) WHERE ' + GA
-              : 'INSERT INTO pro_activations(user_id,tier,price,ts,until) SELECT ?,?,?,?,(SELECT pro_until FROM users WHERE id=?) WHERE ' + GA).bind(user.id, tier, price, now, user.id, user.id, price, ...gA),
-            env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,?,?,? WHERE ' + GA).bind(user.id, -price, 'pro', now, user.id, price, ...gA),
-            env.DB.prepare('UPDATE users SET points=points-? WHERE id=? AND points>=?' + (ikw ? ' AND EXISTS(SELECT 1 FROM idem WHERE k=? AND owner=?)' : '')).bind(price, user.id, price, ...gA)
+              ? 'INSERT INTO pro_activations(user_id,tier,price,ts,until) SELECT ?,?,?,?,(SELECT next_until FROM users WHERE id=?) WHERE ' + LEDG
+              : 'INSERT INTO pro_activations(user_id,tier,price,ts,until) SELECT ?,?,?,?,(SELECT pro_until FROM users WHERE id=?) WHERE ' + LEDG).bind(user.id, tier, price, now, user.id, ...gL)
           ];
-          // نتيجة المفتاح أولاً داخل المعاملة وبنفس الحارس — المراجعة 5 P1-04
-          // تُبنى النتيجة بعد تحديث pro_until مباشرة وداخل المعاملة نفسها، فيُحفظ الانتهاء الفعلي ذرياً — المراجعة 9 P2
-          if (ikw) pa.splice(1, 0, isDown
-            ? env.DB.prepare("UPDATE idem SET result=json_object('ok',json('true'),'tier',?,'queued',json('true'),'starts',?,'until',(SELECT next_until FROM users WHERE id=?),'spent',?) WHERE k=? AND owner=? AND " + GA).bind(tier, user.pro_until, user.id, price, ikw, iwo, user.id, price, ...gA)
-            : env.DB.prepare("UPDATE idem SET result=json_object('ok',json('true'),'tier',?,'until',(SELECT pro_until FROM users WHERE id=?),'spent',?) WHERE k=? AND owner=? AND " + GA).bind(tier, user.id, price, ikw, iwo, user.id, price, ...gA));
-          const dA = pa.length - 1;
+          // نتيجة المفتاح بعد المنح داخل المعاملة نفسها ومشروطة بقيد الدفتر — المراجعة 5 P1-04 / الجولة 16
+          if (ikw) pa.push(isDown
+            ? env.DB.prepare("UPDATE idem SET result=json_object('ok',json('true'),'tier',?,'queued',json('true'),'starts',?,'until',(SELECT next_until FROM users WHERE id=?),'spent',?) WHERE k=? AND owner=? AND " + LEDG).bind(tier, user.pro_until, user.id, price, ikw, iwo, ...gL)
+            : env.DB.prepare("UPDATE idem SET result=json_object('ok',json('true'),'tier',?,'until',(SELECT pro_until FROM users WHERE id=?),'spent',?) WHERE k=? AND owner=? AND " + LEDG).bind(tier, user.id, price, ikw, iwo, ...gL));
           const ra = await env.DB.batch(pa);
-          if (!(ra[dA].meta && ra[dA].meta.changes > 0)) { await idemFail(env, ikw, iwo); return json({ error: 'insufficient_points', need: price, points: user.points }, 402); }
+          if (!(ra[0].meta && ra[0].meta.changes > 0)) {
+            await idemFail(env, ikw, iwo);
+            const _pc = await env.DB.prepare('SELECT points FROM users WHERE id=?').bind(user.id).first();
+            if (!_pc || _pc.points == null || _pc.points < price) return json({ error: 'insufficient_points', need: price, points: _pc && _pc.points != null ? _pc.points : 0 }, 402);
+            return json({ error: 'state_changed' }, 409);   // الجولة 15: تغيّرت حالة الباقة أثناء الشراء — أعد المحاولة
+          }
           let stored = null;   // الرد الأول من النتيجة المخزنة في المعاملة نفسها لا من قراءة جديدة — المراجعة 10 P3
           if (ikw) { try { const sr = await env.DB.prepare('SELECT result FROM idem WHERE k=? AND owner=?').bind(ikw, iwo).first(); if (sr && sr.result) stored = JSON.parse(sr.result); } catch {} }
           if (stored && stored.until) outA.until = stored.until;
@@ -795,9 +848,8 @@ const app = {
         const b = await body(req);
         const reason = String(b.reason || '').trim().slice(0, 500);
         if (!isOwner && user.role === 'admin' && !reason) return json({ error: 'reason_required' }, 400);
-        await env.DB.prepare('INSERT INTO deletion_log(novel_id,title,author_id,deleted_by,deleted_by_role,reason,ts) VALUES(?,?,?,?,?,?,?)').bind(nv.id, nv.title, nv.author_id, user.id, isOwner ? 'owner' : 'admin', reason || null, Date.now()).run();
-        // حذف الرواية وكل تبعاتها في معاملة واحدة: لا بيانات يتيمة عند فشل منتصف الحذف
-        await env.DB.batch(trCancelStmts(env, nv.id).concat(NOVEL_DEP_TABLES.map(t => env.DB.prepare('DELETE FROM ' + t + ' WHERE novel_id=?').bind(nv.id)), [env.DB.prepare('DELETE FROM novels WHERE id=?').bind(nv.id)]));
+        // حذف الرواية وكل تبعاتها في معاملة واحدة: لا بيانات يتيمة عند فشل منتصف الحذف — الجولة 15: قيد deletion_log داخل المعاملة نفسها، فلا حذف بلا سجل ولا سجل بلا حذف
+        await env.DB.batch([env.DB.prepare('INSERT INTO deletion_log(novel_id,title,author_id,deleted_by,deleted_by_role,reason,ts) VALUES(?,?,?,?,?,?,?)').bind(nv.id, nv.title, nv.author_id, user.id, isOwner ? 'owner' : 'admin', reason || null, Date.now())].concat(trCancelStmts(env, nv.id), NOVEL_DEP_TABLES.map(t => env.DB.prepare('DELETE FROM ' + t + ' WHERE novel_id=?').bind(nv.id)), [env.DB.prepare('DELETE FROM novels WHERE id=?').bind(nv.id)]));
         await trCancelFinish(env, nv.id);
         return json({ ok: true });
       }
@@ -1052,7 +1104,7 @@ const app = {
       }
       if ((mt = p.match(/^\/api\/novels\/([\w-]+)\/chapters\/(\d+)\/unlock$/)) && m === 'POST') {
         if (!user) return json({ error: 'login_required' }, 401);
-        if (!realBrowser(req)) return json({ error: 'client' }, 403);
+        if (Date.now() - (user.created || 0) < MIN_ACCOUNT_AGE) return json({ error: 'too_new' }, 403);   // الجولة 15 P1: حساب أحدث من 24 ساعة لا يفتح فصولاً (حماية من تدوير حسابات الترحيب) — وبوابة المتصفح أُزيلت: الإنفاق محمي بالحدود الاقتصادية
         { const _b = await bucket(env, 'ul:' + user.id, 60, 3600e3); if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }
         const nv = await env.DB.prepare("SELECT id,author_id,status FROM novels WHERE id=?").bind(mt[1]).first();
         if (!nv || nv.status !== 'published') return json({ error: 'not_found' }, 404);
@@ -1085,27 +1137,44 @@ const app = {
           }
         }
         const price = ch.points_price;
-        const auU = await env.DB.prepare('SELECT frac FROM users WHERE id=?').bind(nv.author_id).first();
-        const spU = splitShare(price, 3 / 10, auU && auU.frac), cr = spU.credited;   // حصة المالك 70% بدقة مع حمل الكسر المرحَّل (قرار المالك «أ»)
         // الأدمن رصيده غير محدود (لا يُخصم منه) لكن المالك يستلم حصته كاملة مثل أي دفعة
-        // معاملة واحدة مشروطة برصيد القارئ، الخصم آخراً
-        const G4 = user.role !== 'admin' ? 'EXISTS(SELECT 1 FROM users WHERE id=? AND points>=?)' : '1=1';
-        const gD = user.role !== 'admin' ? [user.id, price] : [];
-        try {
-          const ub = [
-            env.DB.prepare('INSERT INTO chapter_unlocks(user_id,novel_id,n,paid,ts) SELECT ?,?,?,?,? WHERE ' + G4).bind(user.id, nv.id, +mt[2], price, Date.now(), ...gD),
-            env.DB.prepare('UPDATE users SET points=points+?, frac=? WHERE id=? AND ' + G4).bind(cr, spU.frac, nv.author_id, ...gD),
-            env.DB.prepare('INSERT INTO transfers(from_id,to_id,amount,ts,kind,credited,novel_id) SELECT ?,?,?,?,?,?,? WHERE ' + G4).bind(user.id, nv.author_id, price, Date.now(), 'unlock', cr, nv.id, ...gD),
-            env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,?,?,? WHERE ' + G4).bind(nv.author_id, cr, 'unlock_credit', Date.now(), ...gD)
-          ];
-          if (user.role !== 'admin') {
-            ub.push(env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,?,?,? WHERE ' + G4).bind(user.id, -price, 'unlock', Date.now(), ...gD));
-            ub.push(env.DB.prepare('UPDATE users SET points=points-? WHERE id=? AND points>=?').bind(price, user.id, price));
+        // معاملة واحدة مشروطة برصيد القارئ، الخصم آخراً — الجولة 19: كل قيد مشروط أيضاً بقيمة frac المقروءة مع إعادة المحاولة عند تعارضها
+        let doneU = false, cr = 0;
+        for (let _try = 0; _try < 3 && !doneU; _try++) {
+          const auU = await env.DB.prepare('SELECT frac FROM users WHERE id=?').bind(nv.author_id).first();
+          const spU = splitShare(price, 3 / 10, auU && auU.frac); cr = spU.credited;   // حصة المالك 70% بدقة مع حمل الكسر المرحَّل (قرار المالك «أ»)
+          const G4 = user.role !== 'admin' ? 'EXISTS(SELECT 1 FROM users WHERE id=? AND points>=?)' : '1=1';
+          const gD = user.role !== 'admin' ? [user.id, price] : [];
+          const FRG = ' AND EXISTS(SELECT 1 FROM users WHERE id=? AND frac=?)';
+          const gF = [nv.author_id, auU && auU.frac || 0];
+          try {
+            const ub = [
+              env.DB.prepare('INSERT INTO chapter_unlocks(user_id,novel_id,n,paid,ts) SELECT ?,?,?,?,? WHERE ' + G4 + FRG).bind(user.id, nv.id, +mt[2], price, Date.now(), ...gD, ...gF),
+              env.DB.prepare('UPDATE users SET points=points+?, frac=? WHERE id=? AND frac=? AND ' + G4).bind(cr, spU.frac, nv.author_id, auU && auU.frac || 0, ...gD),
+              env.DB.prepare('INSERT INTO transfers(from_id,to_id,amount,ts,kind,credited,novel_id) SELECT ?,?,?,?,?,?,? WHERE ' + G4 + FRG).bind(user.id, nv.author_id, price, Date.now(), 'unlock', cr, nv.id, ...gD, ...gF),
+              env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,?,?,? WHERE ' + G4 + FRG).bind(nv.author_id, cr, 'unlock_credit', Date.now(), ...gD, ...gF)
+            ];
+            if (user.role !== 'admin') {
+              ub.push(env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,?,?,? WHERE ' + G4 + FRG).bind(user.id, -price, 'unlock', Date.now(), ...gD, ...gF));
+              ub.push(env.DB.prepare('UPDATE users SET points=points-? WHERE id=? AND points>=?' + FRG).bind(price, user.id, price, ...gF));
+            }
+            const ru = await env.DB.batch(ub);
+            if (user.role !== 'admin' && !(ru[ru.length - 1].meta && ru[ru.length - 1].meta.changes > 0)) {
+              const _bal = await env.DB.prepare('SELECT points FROM users WHERE id=?').bind(user.id).first();
+              if (_bal && _bal.points >= price) continue;   // الرصيد كافٍ إذاً التعارض على الكسر — أعد بقراءة جديدة
+              return json({ error: 'insufficient_points', need: price, points: user.points }, 402);
+            }
+            if (!(ru[1].meta && ru[1].meta.changes > 0)) continue;   // تعارض كسر: لم يُطبق شيء — أعد بقراءة جديدة
+            doneU = true;
+          } catch (e) {
+            // الجولة 19: تعارض فتح متزامن (المفتاح الفريد) — المعاملة أُسقطت كاملة؛ إن كان الفصل فُتح فأجب already بدل 500
+            const had2 = await env.DB.prepare('SELECT 1 x FROM chapter_unlocks WHERE user_id=? AND novel_id=? AND n=?').bind(user.id, nv.id, +mt[2]).first();
+            if (had2) return json({ ok: true, already: true, spent: 0 });
+            return json({ error: 'failed' }, 500);
           }
-          const ru = await env.DB.batch(ub);
-          if (user.role !== 'admin' && !(ru[ru.length - 1].meta && ru[ru.length - 1].meta.changes > 0)) return json({ error: 'insufficient_points', need: price, points: user.points }, 402);
-        } catch (e) { return json({ error: 'failed' }, 500); }
-        return json({ ok: true, spent: user.role === 'admin' ? 0 : price, credited: cr });
+        }
+        if (!doneU) return json({ error: 'state_changed' }, 409);
+        return json({ ok: true, spent: user.role !== 'admin' ? price : 0, credited: cr });
       }
       // رفع رواية جديدة بفصولها (30 نقطة للرواية و10 للفصل)
       if (p === '/api/upload' && m === 'POST') {
@@ -1142,7 +1211,11 @@ const app = {
         try {
         var status = 'draft';   // مسودة داخلية أثناء التجهيز: غير مقروءة للعامة إطلاقًا حتى تكتمل البيانات وينجح الخصم — المراجعة 7 P1
         const author = String(b.author || '').trim().slice(0, 80) || user.username;
-        await env.DB.prepare('INSERT INTO novels(id,title,synopsis,lang,author_id,author_name,status,created,genre,cover) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(id, title, String(b.synopsis || '').trim().slice(0, 2000), b.lang === 'en' ? 'en' : 'ar', user.id, author, status, Date.now(), genre, cov ? '/api/covers/' + id : null).run();
+        // الجولة 15 P3: تعارض المعرف (احتمال نادر بـ40 بت) — معرف جديد وإعادة محاولة بدل الوقوع في تنظيف يحذف رواية غريبة تحمل المعرف نفسه
+        for (let _a = 0; ; _a++) {
+          try { await env.DB.prepare('INSERT INTO novels(id,title,synopsis,lang,author_id,author_name,status,created,genre,cover) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(id, title, String(b.synopsis || '').trim().slice(0, 2000), b.lang === 'en' ? 'en' : 'ar', user.id, author, status, Date.now(), genre, cov ? '/api/covers/' + id : null).run(); break; }
+          catch (_ce) { if (_a >= 4) throw _ce; id = slug(); }
+        }
         await env.DB.batch(gsel.map(g => env.DB.prepare('INSERT OR IGNORE INTO novel_genres(novel_id,genre) VALUES(?,?)').bind(id, g)));
         await env.DB.prepare('CREATE TABLE IF NOT EXISTS novel_terms(novel_id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, accepted INTEGER NOT NULL)').run();
         await env.DB.prepare('INSERT INTO novel_terms(novel_id,user_id,accepted) VALUES(?,?,?)').bind(id, user.id, Date.now()).run();
@@ -1173,7 +1246,7 @@ const app = {
         const msg = b.message.trim();
         if (msg.length < 10) return json({ error: 'short' }, 400);
         if (msg.length > 2000) return json({ error: 'too_long' }, 400);   // رفض صريح بدل القص الصامت — المراجعة 12 P3-01
-        const ipk = req.headers.get('cf-connecting-ip') || 'x';
+        const ipk = ipKey(req.headers.get('cf-connecting-ip') || 'x');
         // حدّان مستقلان: لكل عنوان IP (يشمل المسجلين) ولكل حساب مسجل — المراجعة 12 P2-06
         const bkIp = await bucket(env, 'supip:' + ipk, 10, 3600000);
         if (!bkIp.ok) return json({ error: 'rate' }, 429, { 'retry-after': String(bkIp.retry) });
@@ -1201,7 +1274,7 @@ const app = {
 
 // رؤوس الأمان المضافة لكل الردود
 const HDR = {
-  'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; media-src 'self'; worker-src 'self'; manifest-src 'self'",
   'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin',
   'permissions-policy': 'camera=(), microphone=(), geolocation=()', 'strict-transport-security': 'max-age=31536000'
 };
@@ -1273,12 +1346,20 @@ async function trText(env, text, src, tgt) {
 // حجز جزء من الحصة اليومية (ذري). تعيد true لو الحصة كافية
 async function trQuota(env, chars) {
   const d = new Date().toISOString().slice(0, 10);
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS ai_day(d TEXT PRIMARY KEY, n INTEGER NOT NULL)').run();
   await env.DB.prepare('INSERT OR IGNORE INTO ai_day(d,n) VALUES(?,0)').bind(d).run();
   const r = await env.DB.prepare('UPDATE ai_day SET n=n+? WHERE d=? AND n+?<=?').bind(chars, d, chars, TR_DAY_CHARS).run();
   return (r.meta && r.meta.changes) > 0;
 }
 async function trUnquota(env, chars, day) { try { await env.DB.prepare('UPDATE ai_day SET n=MAX(0,n-?) WHERE d=?').bind(chars, day || new Date().toISOString().slice(0, 10)).run(); } catch {} }
+// الجولة 15 P2: حصة يومية لكل مستخدم (45 ألف حرف) بجانب الحصة العامة — ذرية بنمط الحصة العامة نفسه
+const TR_USER_DAY_CHARS = 45000;
+async function trQuotaUser(env, uid, chars) {
+  const d = new Date().toISOString().slice(0, 10);
+  await env.DB.prepare('INSERT OR IGNORE INTO ai_user_day(user_id,d,n) VALUES(?,?,0)').bind(uid, d).run();
+  const r = await env.DB.prepare('UPDATE ai_user_day SET n=n+? WHERE user_id=? AND d=? AND n+?<=?').bind(chars, uid, chars, TR_USER_DAY_CHARS).run();
+  return (r.meta && r.meta.changes) > 0;
+}
+async function trUnquotaUser(env, uid, chars, day) { try { await env.DB.prepare('UPDATE ai_user_day SET n=MAX(0,n-?) WHERE user_id=? AND d=?').bind(chars, uid, day || new Date().toISOString().slice(0, 10)).run(); } catch {} }
 // مصالحة مهمة ترجمة منتهية: الاسترداد بمعرف ثابت، ثم «حجز» حذف السجل؛ الحصص تُرد مرة واحدة فقط وبيوم/شهر الحجز الأصلي — المراجعة 8
 // عبارات إلغاء مهام الترجمة النشطة لرواية: تسجيل نية الاسترداد ثم حذف المهمة ضمن المعاملة نفسها — المراجعة 11 P1-01
 function trCancelStmts(env, novelId) {
@@ -1338,6 +1419,7 @@ async function trReconcile(env, rid) {
       const G = 'EXISTS(SELECT 1 FROM tr_reconcile WHERE rid=? AND s_q=0)';
       const st = [];
       if (r.chars) st.push(env.DB.prepare('UPDATE ai_day SET n=MAX(0,n-?) WHERE d=? AND ' + G).bind(r.chars, r.qday, rid));
+      if (r.chars) st.push(env.DB.prepare('UPDATE ai_user_day SET n=MAX(0,n-?) WHERE user_id=? AND d=? AND ' + G).bind(r.chars, r.user_id, r.qday, rid));   // الجولة 19: المصالحة تعيد حصة المستخدم اليومية أيضاً — كانت تُستنزف بمهمة لم تكتمل
       if (r.mq) st.push(env.DB.prepare('UPDATE pro_quota SET n=MAX(0,n-1) WHERE user_id=? AND month=? AND ' + G).bind(r.user_id, r.qmo, rid));
       st.push(env.DB.prepare('UPDATE tr_reconcile SET s_q=1 WHERE rid=? AND s_q=0').bind(rid));
       await env.DB.batch(st);
@@ -1362,7 +1444,9 @@ async function trSweepAll(env) {
 async function trHandle(req, env, user, novelId, num, lang) {
   if (!user) return json({ error: 'login_required' }, 401);
   if (!TR_LANGS[lang]) return json({ error: 'bad_lang' }, 400);
-  if (!realBrowser(req)) return json({ error: 'client' }, 403);
+  // الجولة 18: الترجمة لغير المشتركين تشترط عمر حساب 24 ساعة — تسد استنزاف الحصة العامة بحسابات ترحيب متعددة (مثل بوابتي الدعم والفتح)
+  if (user.role !== 'admin' && !(user.pro_until > Date.now() && user.pro_tier) && Date.now() - (user.created || 0) < MIN_ACCOUNT_AGE) return json({ error: 'too_new' }, 403);
+  // الجولة 15: بوابة المتصفح أُزيلت من الإنفاق — الحماية بالحدود الاقتصادية والحصص
   const n = await env.DB.prepare('SELECT status,author_id,lang FROM novels WHERE id=?').bind(novelId).first();
   if (!n || (n.status !== 'published' && user.id !== n.author_id && user.role !== 'admin')) return json({ error: 'not_found' }, 404);
   if (n.lang === lang) return json({ error: 'same_lang' }, 400);
@@ -1378,7 +1462,9 @@ async function trHandle(req, env, user, novelId, num, lang) {
   // فحص المهمة القائمة أولاً قبل حجز أي حصة، فالطلب المكرر لا يستهلك شيئاً — المراجعة 8 P2
   { const j0 = await env.DB.prepare('SELECT * FROM tr_jobs WHERE novel_id=? AND n=? AND lang=?').bind(novelId, num, lang).first();
     if (j0) { if (Date.now() - j0.ts < TR_JOB_TTL) return json({ error: 'in_progress' }, 409); await trSweepJob(env, j0); } }
-  if (!(await trQuota(env, chars))) return json({ error: 'daily_limit' }, 429);
+  // الجولة 16: حصة المستخدم تُحجز أولاً، وعند فشل الحصة العامة تُرد فوراً فلا تُحرق العامة بطلبات مرفوضة
+  if (user.role !== 'admin' && !(await trQuotaUser(env, user.id, chars))) return json({ error: 'daily_limit' }, 429);
+  if (!(await trQuota(env, chars))) { if (user.role !== 'admin') await trUnquotaUser(env, user.id, chars); return json({ error: 'daily_limit' }, 429); }
   const rank = tierRank(user);
   let price = user.role === 'admin' ? 0 : TR_PRICE, freeTr = false;
   if (rank >= 4) { price = 0; freeTr = true; }      // VIP: ترجمة مجانية بلا حد شهري (ضمن الحصة اليومية العامة)
@@ -1389,7 +1475,7 @@ async function trHandle(req, env, user, novelId, num, lang) {
     if (qr.meta && qr.meta.changes > 0) { price = 0; freeTr = true; }
   }
   const mq = (freeTr && (rank === 2 || rank === 3)) ? 1 : 0;
-  const undoQ = async () => { await trUnquota(env, chars, day); if (mq) await env.DB.prepare('UPDATE pro_quota SET n=MAX(0,n-1) WHERE user_id=? AND month=?').bind(user.id, mo).run(); };
+  const undoQ = async () => { await trUnquota(env, chars, day); await trUnquotaUser(env, user.id, chars, day); if (mq) await env.DB.prepare('UPDATE pro_quota SET n=MAX(0,n-1) WHERE user_id=? AND month=?').bind(user.id, mo).run(); }
   const jobTs = Date.now();
   const rid = 'tr:' + novelId + ':' + num + ':' + lang + ':' + jobTs;
   const jr = await env.DB.prepare('INSERT OR IGNORE INTO tr_jobs(novel_id,n,lang,user_id,price,free,mq,chars,ts,rid,qday,qmo) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(novelId, num, lang, user.id, price, freeTr ? 1 : 0, mq, chars, jobTs, rid, day, mo).run();
@@ -1412,7 +1498,7 @@ async function trHandle(req, env, user, novelId, num, lang) {
   } catch (e) {
     const own = await env.DB.prepare('SELECT 1 x FROM tr_jobs WHERE novel_id=? AND n=? AND lang=? AND ts=?').bind(novelId, num, lang, jobTs).first().catch(() => null);
     if (own) { await refund(env, user, price, 'tr_catch', rid); await unrsv(); await unjob(); await undoQ(); }
-    return json({ error: 'engine_failed', detail: String(e && e.message || e).slice(0, 200) }, 502);
+    return json({ error: 'engine_failed' }, 502);   // الجولة 15: لا تسريب لتفاصيل الأعطال الداخلية
   }
 }
 // ============ نهاية وحدة الترجمة ============
@@ -1435,8 +1521,11 @@ async function bumpEpoch(env) {
   _epMemo = { v: null, ts: 0 }; _ncUntil = Date.now() + 120000;   // لم يثبت في D1: لا نحدّث الذاكرة المحلية، ونوقف الكاش العام دقيقتين — المراجعة 9 P3
 }
 const PUB_GET = [/^\/api\/novels$/, /^\/api\/novels\/[\w-]+$/, /^\/api\/novels\/[\w-]+\/chapters\/\d+$/, /^\/api\/covers\/[\w-]+$/];
+// الجولة 18: قائمة سماح بمسارات الكتابة التي تغيّر المحتوى العام المخزَّن — ما عداها (مفضلة، فتح، تحويل، باقات، شحن، دفع) لا يرفع الحقبة ولا يبطل كاش الجميع
+const PUB_WRITE_RX = [/^\/api\/upload$/, /^\/api\/imp\/translation$/, /^\/api\/admin\/import$/, /^\/api\/internal\/delete-novel$/, /^\/api\/novels\/[\w-]+\/(cover|delete|synopsis|rename|completed|schedule|locks|genres|rate)$/, /^\/api\/novels\/[\w-]+\/chapters(\/\d+\/(delete|schedule|timelock|translate)|\/?)$/];
+const PUB_WRITE = { test: pth => PUB_WRITE_RX.some(r => r.test(pth)) };
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       const o = req.headers.get('origin');
       let bad = false; try { const ou = new URL(o || req.url), ru = new URL(req.url); bad = !!o && (ou.host !== ru.host || ou.protocol !== ru.protocol); } catch { bad = true; }
@@ -1444,7 +1533,7 @@ export default {
     }
     const url = new URL(req.url);
     const ck = req.headers.get('cookie') || '';
-    if (env.DB && url.pathname.startsWith('/api/')) { try { await trSweepAll(env); } catch {} }   /* كنس دوري انتهازي قبل الكاش حتى لا تتجاوزه إصابات الكاش: Pages بلا cron */
+    if (env.DB && url.pathname.startsWith('/api/') && ctx && ctx.waitUntil) { try { ctx.waitUntil(trSweepAll(env).catch(() => {})); } catch {} }   /* الجولة 15: الكنس في الخلفية لا يؤخر الاستجابة — Pages بلا cron */
     let key = null;
     // لا كاش لأي طلب بجلسة (gw) أبدًا: لا بيانات مستخدم ولا مالك ولا نقاط تُخزَّن
     if (req.method === 'GET' && env.DB && Date.now() > _ncUntil && !/(?:^|;\s*)gw=/.test(ck) && PUB_GET.some(r => r.test(url.pathname))) {
@@ -1452,8 +1541,10 @@ export default {
         await init(env);
         const ep = await cacheEpoch(env);
         const bucket = Math.floor(Date.now() / 6e4);
-        const lg = (ck.match(/(?:^|;\s*)gwl=(\w+)/) || [])[1] || 'ar';
-        key = new Request(url.origin + url.pathname + url.search + (url.search ? '&' : '?') + '__e=' + ep + '&__b=' + bucket + '&__l=' + lg, { method: 'GET' });
+        const _lg0 = (ck.match(/(?:^|;\s*)gwl=(\w+)/) || [])[1] || 'ar'; const lg = TR_LANGS[_lg0] ? _lg0 : 'ar';   // الجولة 15: لغة معروفة فقط في مفتاح الكاش
+        const qp = new URLSearchParams(); for (const qk of ['limit', 'after']) { const qv = url.searchParams.get(qk); if (qv) qp.set(qk, qv); }   // الجولة 18: وسائط معروفة فقط في مفتاح الكاش — وسيط عشوائي لا يفرغ الكاش
+        const qs = qp.toString();
+        key = new Request(url.origin + url.pathname + (qs ? '?' + qs + '&' : '?') + '__e=' + ep + '&__b=' + bucket + '&__l=' + lg, { method: 'GET' });
         const hit = await caches.default.match(key);
         if (hit) {
           const hh = new Headers(hit.headers); for (const k in HDR) hh.set(k, HDR[k]); hh.set('x-gw-cache', 'hit');
@@ -1461,11 +1552,11 @@ export default {
         }
       } catch {}
     }
-    const res = await app.fetch(req, env);
+    const res = await app.fetch(req, env, ctx);
     if (BIG.has(req)) return new Response('{"error":"payload_too_large"}', { status: 413, headers: { 'content-type': 'application/json', ...HDR } });
     const h = new Headers(res.headers); for (const k in HDR) h.set(k, HDR[k]);
     // رفع الحقبة بعد أي كتابة ناجحة على واجهة API — تغطي كل مسارات التعديل الحالية والمستقبلية
-    if (req.method !== 'GET' && req.method !== 'HEAD' && url.pathname.startsWith('/api/') && res.status < 300 && env.DB) await bumpEpoch(env);
+    if (req.method !== 'GET' && req.method !== 'HEAD' && res.status < 300 && env.DB && PUB_WRITE.test(url.pathname)) { if (ctx && ctx.waitUntil) ctx.waitUntil(bumpEpoch(env)); else await bumpEpoch(env); }   // الجولة 18: قائمة السماح + الرفع في الخلفية
     if (key && res.status === 200) {
       h.set('Cache-Control', 'public, max-age=45');
       h.set('x-gw-cache', 'miss');

@@ -222,6 +222,17 @@ async function bucket(env, key, max, windowMs) {
   }
   return { ok: false, retry: 1 };
 }
+// حد انزلاقي (بأمر المالك 3-12 15:15): نعدّ قراءات الفصول في آخر 60 دقيقة لكل قارئ، ولا يصفّر على الساعة
+// كل قراءة صف مستقل في جدول الحدود الموجود rl2 بمفتاح فريد (rd!المستخدم!الطابع!عشوائي) — فلا DDL ولا جدول جديد على قاعدة مشتركة مع الإنتاج
+async function slideLimit(env, key, max, windowMs) {
+  const now = Date.now(), pre = 'rd!' + key + '!', hi = pre.slice(0, -1) + '"';   // '!' يليها '"': النطاق لا يلتقط مفتاح مستخدم آخر (rd!u5 لا يشمل rd!u51)
+  const k = pre + String(now).padStart(14, '0') + '!' + Math.random().toString(36).slice(2, 8);
+  // الإدراج مشروط بالعدّ في نفس الجملة: ذرّي، فلا يمرّ طلبان متزامنان فوق الحد
+  const ins = await env.DB.prepare('INSERT INTO rl2(k,tokens,ts) SELECT ?,1,? WHERE (SELECT COUNT(*) FROM rl2 WHERE k>=? AND k<? AND ts>?) < ?').bind(k, now, pre, hi, now - windowMs, max).run();
+  if (ins.meta && ins.meta.changes > 0) return { ok: true, retry: 0 };
+  const o = await env.DB.prepare('SELECT MIN(ts) m FROM rl2 WHERE k>=? AND k<? AND ts>?').bind(pre, hi, now - windowMs).first();   // أقدم قراءة داخل النافذة
+  return { ok: false, retry: o && o.m ? Math.max(1, Math.ceil((o.m + windowMs - now) / 1000)) : 60 };
+}
 // إنشاء جلسة جديدة وتخزين تجزئة رمزها
 async function session(env, uid) {
   const token = rnd(32);
@@ -567,6 +578,8 @@ const app = {
       if ((mt = p.match(/^\/api\/novels\/([\w-]+)\/chapters\/(\d+)$/)) && m === 'GET') {
         const n = await env.DB.prepare("SELECT status,author_id,lang FROM novels WHERE id=?").bind(mt[1]).first();
         if (!n) return json({ error: 'not_found' }, 404);
+        // الجولة 27: حد 60 قراءة فصل في الساعة لكل زائر (بأمر المالك 3-12) ضد السحب الآلي — المالك والأدمن خارج الحد
+        if (!(user && (user.role === 'admin' || user.id === n.author_id))) { const _rk = user ? 'u' + user.id : ip; const _rd = await slideLimit(env, _rk, 60, 3600e3); if (!_rd.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_rd.retry) }); }
         const num = +mt[2];
         if (n.status !== 'published' && !(user && (user.id === n.author_id))) return json({ error: 'not_found' }, 404);
         

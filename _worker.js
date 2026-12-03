@@ -1504,10 +1504,15 @@ const app = {
 };
 
 // رؤوس الأمان المضافة لكل الردود
+// إزالة رؤوس CORS التي يضيفها استضافة الصفحات للملفات الساكنة — الواجهة والـAPI على نفس الأصل
+function stripCors(h) { for (const k of ['access-control-allow-origin', 'access-control-allow-methods', 'access-control-allow-headers', 'access-control-expose-headers', 'access-control-allow-credentials']) h.delete(k); }
 const HDR = {
-  'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; media-src 'self'; worker-src 'self'; manifest-src 'self'",
+  // الجولة 35 (بأمر المالك 4:38 م عبر main): إزالة unsafe-inline من script-src — كل سكربت مضمّن في الصفحات صار مسموحًا ببصمة sha256 (5 بصمات فقط)، ولا eval ولا Function في الواجهة
+  'content-security-policy': "default-src 'self'; script-src 'self' 'sha256-tpOgfyNLIGRGm2Yu8AjprSTDPYT1Qk9R2acG+0UwoUE=' 'sha256-Y3a7QE3D+ZpR/WStNf7vdYOQICHVmsp1oFgwrA9g9Ow=' 'sha256-DO1ktTF5uKIsEHYHthbGGRsdQMffSr/O3T1H4cB9UnE=' 'sha256-wvunWxO5TNOa64HF2AipeEy2tKufP38XJ9tZicXMRBw=' 'sha256-jvo3IgPTq7XUcszCg3lAy17l8Jppuaw5tlWseLfFAVY='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; media-src 'self'; worker-src 'self'; manifest-src 'self'",
   'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin',
-  'permissions-policy': 'camera=(), microphone=(), geolocation=()', 'strict-transport-security': 'max-age=31536000'
+  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+  // الجولة 35: includeSubDomains بلا preload (بأمر المالك)
+  'strict-transport-security': 'max-age=31536000; includeSubDomains'
 };
 // خصم نقاط من المستخدم بشكل ذري (الأدمن غير محدود)؛ تعيد false لو الرصيد لا يكفي
 async function charge(env,user,n,kind){if(user.role==='admin'||n<=0)return true;const G='EXISTS(SELECT 1 FROM users WHERE id=? AND points>=?)';const r=await env.DB.batch([env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,?,?,? WHERE '+G).bind(user.id,-n,kind||'spend',Date.now(),user.id,n),env.DB.prepare('UPDATE users SET points=points-? WHERE id=? AND points>=?').bind(n,user.id,n)]);return !!(r[1].meta&&r[1].meta.changes>0)}
@@ -1782,7 +1787,7 @@ export default {
         key = new Request(url.origin + url.pathname + (qs ? '?' + qs + '&' : '?') + '__e=' + ep + '&__b=' + bucket + '&__l=' + lg, { method: 'GET' });
         const hit = await caches.default.match(key);
         if (hit) {
-          const hh = new Headers(hit.headers); for (const k in HDR) hh.set(k, HDR[k]); hh.set('x-gw-cache', 'hit');
+          const hh = new Headers(hit.headers); for (const k in HDR) hh.set(k, HDR[k]); stripCors(hh); hh.set('x-gw-cache', 'hit');
           return new Response(hit.body, { status: hit.status, headers: hh });
         }
       } catch {}
@@ -1790,6 +1795,7 @@ export default {
     const res = await app.fetch(req, env, ctx);
     if (BIG.has(req)) return new Response('{"error":"payload_too_large"}', { status: 413, headers: { 'content-type': 'application/json', ...HDR } });
     const h = new Headers(res.headers); for (const k in HDR) h.set(k, HDR[k]);
+    stripCors(h);   // الجولة 35: لا ACAO:* على صفحات HTML — الموقع لا يحتاج CORS (بأمر المالك)
     // رفع الحقبة بعد أي كتابة ناجحة على واجهة API — تغطي كل مسارات التعديل الحالية والمستقبلية
     if (req.method !== 'GET' && req.method !== 'HEAD' && res.status < 300 && env.DB && PUB_WRITE.test(url.pathname)) { if (ctx && ctx.waitUntil) ctx.waitUntil(bumpEpoch(env)); else await bumpEpoch(env); }   // الجولة 18: قائمة السماح + الرفع في الخلفية
     if (key && res.status === 200) {

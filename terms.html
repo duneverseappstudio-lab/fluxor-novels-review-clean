@@ -15,7 +15,7 @@
 <p>آخر تحديث: ديسمبر 2026</p>
 <p>---</p>
 </div>
-<div class="legal" id="lg_en" dir="ltr" style="display:none">
+<div class="legal hiden" id="lg_en" dir="ltr">
 <h1>Terms of Use</h1>
 <p><small>Last updated: December 2, 2026</small></p>
 <p>Welcome to Alam El Khayal ("World of Imagination"). By using this site you agree to these terms.</p>
@@ -31,7 +31,7 @@
 <p>Last updated: December 2026</p>
 <p>---</p>
 </div>
-<div class="legal" id="lg_fr" dir="ltr" style="display:none">
+<div class="legal hiden" id="lg_fr" dir="ltr">
 <h1>Conditions d'utilisation</h1>
 <p><small>Dernière mise à jour : 2 décembre 2026</small></p>
 <p>Bienvenue sur « Alam El Khayal » (Le monde de l'imaginaire). En utilisant ce site, vous acceptez ces conditions.</p>
@@ -47,7 +47,7 @@
 <p>Dernière mise à jour : décembre 2026</p>
 <p>---</p>
 </div>
-<div class="legal" id="lg_de" dir="ltr" style="display:none">
+<div class="legal hiden" id="lg_de" dir="ltr">
 <h1>Nutzungsbedingungen</h1>
 <p><small>Zuletzt aktualisiert: 2. Dezember 2026</small></p>
 <p>Willkommen bei „Alam El Khayal" (Welt der Fantasie). Mit der Nutzung dieser Seite stimmst du diesen Bedingungen zu.</p>
@@ -63,7 +63,7 @@
 <p>Zuletzt aktualisiert: Dezember 2026</p>
 <p>---</p>
 </div>
-<div class="legal" id="lg_es" dir="ltr" style="display:none">
+<div class="legal hiden" id="lg_es" dir="ltr">
 <h1>Términos de uso</h1>
 <p><small>Última actualización: 2 de diciembre de 2026</small></p>
 <p>Bienvenido a «Alam El Khayal» (Mundo de imaginación). Al usar este sitio aceptas estos términos.</p>
@@ -81,5 +81,5 @@
 </div>
 </main><script src="/app.js"></script><script>
 /* إظهار نسخة اللغة الحالية من الصفحة ومتابعة تبديل اللغة من القائمة (بأمر المالك 2-12) */
-(function(){function pick(){var L="ar";try{L=localStorage.getItem("gwl")||"ar"}catch(e){}["ar","en","fr","de","es"].forEach(function(x){var e=document.getElementById("lg_"+x);if(e)e.style.display=x===L?"":"none"})}pick();document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-l]");if(t)setTimeout(pick,50)})})();
+(function(){function pick(){var L="ar";try{L=localStorage.getItem("gwl")||"ar"}catch(e){}["ar","en","fr","de","es"].forEach(function(x){var e=document.getElementById("lg_"+x);if(e)e.classList[x===L?"remove":"add"]("hiden")})}pick();document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-l]");if(t)setTimeout(pick,50)})})();
 </script></body></html>

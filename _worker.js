@@ -311,7 +311,7 @@ const app = {
           if (String(b.currency) !== 'EGP' || Number(b.amount_egp) !== row.egp) return json({ error: 'mismatch' }, 409);
           const ref = String(b.provider_ref || '').slice(0, 80);
           // تأكيد ذرّي (بأمر المالك 2-12): القيود كلها في دفعة واحدة؛ أوامر الإضافة مشروطة بالحالة السابقة وتسبق قلبها إلى PAID، فأي إعادة بعد الالتزام لا تضيف شيئاً
-          const gate = "EXISTS(SELECT 1 FROM payments WHERE order_id=? AND status IN ('CREATED','PENDING'))";
+          const gate = "EXISTS(SELECT 1 FROM payments WHERE order_id=? AND status IN ('CREATED','PENDING','FAILED','EXPIRED'))";   // الجولة 24: تأكيد نجاح متأخر (بعد انتهاء ظاهري) يُقبل — المال وصل فعلاً ولا يضيع بصمت (مراجعة r23)
           const stmts = [];
           let creditedPts = 0;
           if (row.kind === 'topup' && row.points > 0) {
@@ -327,10 +327,14 @@ const app = {
             stmts.push(env.DB.prepare('INSERT INTO transfers(from_id,to_id,amount,ts,kind,credited,novel_id) SELECT ?,?,?,?,?,?,? WHERE ' + gate).bind(row.user_id, row.author_id, row.points, Date.now(), 'support', creditedPts, row.novel_id, oid));
             stmts.push(env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,?,?,? WHERE ' + gate).bind(row.author_id, creditedPts, 'support_credit', Date.now(), oid));
           }
-          stmts.push(env.DB.prepare("UPDATE payments SET status='PAID', provider_ref=?, updated=? WHERE order_id=? AND status IN ('CREATED','PENDING')").bind(ref, Date.now(), oid));
+          stmts.push(env.DB.prepare("UPDATE payments SET status='PAID', provider_ref=?, updated=? WHERE order_id=? AND status IN ('CREATED','PENDING','FAILED','EXPIRED')").bind(ref, Date.now(), oid));
           const rr = await env.DB.batch(stmts);
           const lastR = rr[rr.length - 1];
-          if (!lastR.meta || !lastR.meta.changes) return json({ ok: true, already: true });
+          if (!lastR.meta || !lastR.meta.changes) {
+            const _nw = await env.DB.prepare('SELECT status FROM payments WHERE order_id=?').bind(oid).first();
+            if (_nw && _nw.status === 'PAID') return json({ ok: true, already: true });   // سبقه تأكيد متزامن
+            return json({ error: 'bad_state', status: _nw ? _nw.status : row.status }, 409);   // الجولة 24: لا نجاح صامت — الطرف الآخر يتنبه ويعيد أو يُنذر
+          }
           // دعم الموقع site_support: بلا نقاط — يكفي تسجيل الدفع الناجح
           return json({ ok: true, credited: row.kind === 'topup' ? row.points : 0 });
         }
@@ -644,46 +648,50 @@ const app = {
         // منع تكرار طلب الدعم بنفس المفتاح — المراجعة 3 P1-04
         if (!(b && typeof b.req_key === 'string' && /^[\w-]{8,64}$/.test(b.req_key))) return json({ error: 'key_required' }, 400);   // المفتاح إلزامي في المسارات المالية — المراجعة 7 P2
         { const iw = await idemWrap(env, b, user.id, 'support', mt[1]+'|'+String(b.amount||'')); if (iw.conflict) return json({ error: 'idempotency_conflict' }, 409); if (iw.hit === 'PENDING') return json({ error: 'in_progress' }, 409); if (iw.hit) return json({ ...iw.hit, dedup: true }); var iks = iw.k, iwo = iw.o; }
-        // الجولة 19: سقف الزوج انتقل داخل المعاملة (لا فحص مسبق وحده — طلبان متزامنان كانا يتجاوزانه)، وكل قيد مشروط أيضاً بقيمة frac المقروءة مع إعادة المحاولة عند تعارضها (فقد تحديث متزامن)
-        const CAPC = " AND (SELECT COALESCE(SUM(amount),0) FROM transfers WHERE from_id=? AND to_id=? AND kind='support' AND ts>=?) + ? <= 5000";
-        const outS = { ok: true, spent: user.role === 'admin' ? 0 : amt, credited: 0 };
-        let doneS = false;
-        for (let _try = 0; _try < 3 && !doneS; _try++) {
-          const au = effSub(await env.DB.prepare('SELECT role,pro,pro_tier,pro_until,next_tier,next_until,frac FROM users WHERE id=?').bind(nv.author_id).first());
-          const cut = supportCut(au);   // حصة الموقع 30% لغير VIP، ولكُتّاب VIP حسب باقتهم من 20% حتى 0% (بأمر المالك 1-12)
-          const spS = splitShare(amt, cut, au && au.frac), cr = spS.credited;   // لم يعد التقريب ضد الكاتب: الكسر يُرحَّل للدفعة التالية (قرار المالك «أ»)
-          outS.credited = cr;
-          const G2 = (user.role !== 'admin' ? 'EXISTS(SELECT 1 FROM users WHERE id=? AND points>=?)' : '1=1') + (user.role !== 'admin' ? CAPC : '') + (iks ? ' AND EXISTS(SELECT 1 FROM idem WHERE k=? AND owner=?)' : '');
-          const gB = [...(user.role !== 'admin' ? [user.id, amt, user.id, nv.author_id, Date.now() - 864e5, amt] : []), ...(iks ? [iks, iwo] : [])];
-          const FRG = ' AND EXISTS(SELECT 1 FROM users WHERE id=? AND frac=?)';
-          const gF = [nv.author_id, au && au.frac || 0];
-          try {
-            const sb = [
-              env.DB.prepare('UPDATE users SET points=points+?, frac=? WHERE id=? AND frac=? AND ' + G2).bind(cr, spS.frac, nv.author_id, au && au.frac || 0, ...gB),
-              env.DB.prepare('INSERT INTO transfers(from_id,to_id,amount,ts,kind,credited,novel_id) SELECT ?,?,?,?,?,?,? WHERE ' + G2 + FRG).bind(user.id, nv.author_id, amt, Date.now(), 'support', cr, nv.id, ...gB, ...gF),
-              env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,?,?,? WHERE ' + G2 + FRG).bind(nv.author_id, cr, 'support_credit', Date.now(), ...gB, ...gF)
+        // الجولة 24: نمط LEDG — قيد خصم الداعم في الدفتر أولاً هو المحكِّم (حارس الرصيد + سقف الزوج + مفتاح idem في عبارة واحدة)، وكل قيد بعده مشروط بوجوده بمرجع فريد، وحصة الكاتب تُحسب داخل SQL من الكسر الحالي بلا قراءة مسبقة ولا حلقة إعادة (إصلاح P0 مراجعة r23: حارس الكسر كان يكسر القيود بصمت وكل إعادة كانت تمنح الكاتب مجدداً بلا خصم)
+        const nowS = Date.now();
+        const au = effSub(await env.DB.prepare('SELECT role,pro,pro_tier,pro_until,next_tier,next_until,frac FROM users WHERE id=?').bind(nv.author_id).first());
+        const cut = supportCut(au);   // حصة الموقع 30% لغير VIP، ولكُتّاب VIP حسب باقتهم من 20% حتى 0% (بأمر المالك 1-12)
+        const RATIO = 1 - cut;
+        const outS = { ok: true, spent: user.role === 'admin' ? 0 : amt, credited: splitShare(amt, cut, au && au.frac).credited };   // credited لعرض الرد فقط — القيد الفعلي يُحسب داخل SQL والدفتر هو المرجع
+        const CAPX = " AND (SELECT COALESCE(SUM(amount),0) FROM transfers WHERE from_id=? AND to_id=? AND kind='support' AND ts>=?) + ? <= 5000";   // سقف 5000 نقطة يومياً لكل زوج مرسل/كاتب داخل المعاملة (الجولة 15 P1)
+        const gC = [user.id, nv.author_id, nowS - 864e5, amt];
+        const refS = 'sp' + rnd(14);
+        try {
+          if (user.role === 'admin') {
+            // الأدمن لا يُخصم منه: محكِّمه قيد حصة الكاتب بمرجع فريد (+ حارس idem)، وكل قيد بعده مشروط بوجوده
+            const LEDA = "EXISTS(SELECT 1 FROM points_ledger WHERE user_id=? AND kind='support_credit' AND ref=? AND ts=?)";
+            const gA = [nv.author_id, refS, nowS];
+            const sa = [
+              env.DB.prepare("INSERT INTO points_ledger(user_id,delta,kind,ts,ref) SELECT u.id, CAST(?*?+u.frac+1e-9 AS INTEGER), 'support_credit', ?, ? FROM users u WHERE u.id=?" + (iks ? ' AND EXISTS(SELECT 1 FROM idem WHERE k=? AND owner=?)' : '')).bind(amt, RATIO, nowS, refS, nv.author_id, ...(iks ? [iks, iwo] : [])),
+              env.DB.prepare("INSERT INTO transfers(from_id,to_id,amount,ts,kind,credited,novel_id) SELECT ?,?,?,?, 'support', CAST(?*?+u.frac+1e-9 AS INTEGER), ? FROM users u WHERE u.id=? AND " + LEDA).bind(user.id, nv.author_id, amt, nowS, amt, RATIO, nv.id, nv.author_id, ...gA),
+              env.DB.prepare('UPDATE users SET points=points+CAST(?*?+frac+1e-9 AS INTEGER), frac=(?*?+frac)-CAST(?*?+frac+1e-9 AS INTEGER) WHERE id=? AND ' + LEDA).bind(amt, RATIO, amt, RATIO, amt, RATIO, nv.author_id, ...gA)
             ];
-            if (user.role !== 'admin') {
-              sb.push(env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,?,?,? WHERE ' + G2 + FRG).bind(user.id, -amt, 'support', Date.now(), ...gB, ...gF));
-              sb.push(env.DB.prepare('UPDATE users SET points=points-? WHERE id=? AND points>=?' + CAPC + (iks ? ' AND EXISTS(SELECT 1 FROM idem WHERE k=? AND owner=?)' : '') + FRG).bind(amt, user.id, amt, user.id, nv.author_id, Date.now() - 864e5, amt, ...(iks ? [iks, iwo] : []), ...gF));
-            }
-            // نتيجة المفتاح تُحفظ أولاً داخل المعاملة وبنفس الحارس: الرصيد يُقيَّم قبل الخصم، وأي فشل لاحق يُسقط المعاملة كلها — المراجعة 5 P1-04
-            if (iks) sb.unshift(env.DB.prepare('UPDATE idem SET result=? WHERE k=? AND owner=? AND ' + G2 + FRG).bind(JSON.stringify(outS), iks, iwo, ...gB, ...gF));
-            const dS = sb.length - 1;   // قيد الخصم هو مرجع حكم كفاية الرصيد
-            const aS = iks ? 1 : 0;     // قيد إضافة حصة الكاتب هو مرجع تعارض الكسر
-            const rs = await env.DB.batch(sb);
-            if (user.role !== 'admin' && !(rs[dS].meta && rs[dS].meta.changes > 0)) {
-              const _pc = await env.DB.prepare("SELECT COALESCE(SUM(amount),0) s FROM transfers WHERE from_id=? AND to_id=? AND kind='support' AND ts>=?").bind(user.id, nv.author_id, Date.now() - 864e5).first();
-              if ((_pc ? _pc.s : 0) >= 5000) { await idemFail(env, iks, iwo); return json({ error: 'pair_cap' }, 429); }
-              const _bal = await env.DB.prepare('SELECT points FROM users WHERE id=?').bind(user.id).first();
-              if (_bal && _bal.points >= amt) continue;   // الرصيد كافٍ إذاً التعارض على الكسر — أعد المحاولة بقراءة جديدة
-              await idemFail(env, iks, iwo); return json({ error: 'insufficient_points' }, 402);
-            }
-            if (!(rs[aS].meta && rs[aS].meta.changes > 0)) continue;   // تعارض كسر متزامن: لم يُطبق شيء (كل القيود مشروطة به) — أعد بقراءة جديدة
-            doneS = true;
-          } catch (e) { await idemFail(env, iks, iwo); return json({ error: 'failed' }, 500); }
-        }
-        if (!doneS) { await idemFail(env, iks, iwo); return json({ error: 'state_changed' }, 409); }
+            if (iks) sa.push(env.DB.prepare('UPDATE idem SET result=? WHERE k=? AND owner=? AND ' + LEDA).bind(JSON.stringify(outS), iks, iwo, ...gA));
+            const ra = await env.DB.batch(sa);
+            if (!(ra[0].meta && ra[0].meta.changes > 0)) { await idemFail(env, iks, iwo); return json({ error: 'state_changed' }, 409); }
+            return json(outS);
+          }
+          const LEDG = "EXISTS(SELECT 1 FROM points_ledger WHERE user_id=? AND kind='support' AND ref=? AND ts=?)";
+          const gL = [user.id, refS, nowS];
+          const GS = 'EXISTS(SELECT 1 FROM users WHERE id=? AND points>=?)' + CAPX + (iks ? ' AND EXISTS(SELECT 1 FROM idem WHERE k=? AND owner=?)' : '');
+          const gS = [user.id, amt, ...gC, ...(iks ? [iks, iwo] : [])];
+          const sb = [
+            env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts,ref) SELECT ?,?,?,?,? WHERE ' + GS).bind(user.id, -amt, 'support', nowS, refS, ...gS),
+            env.DB.prepare('UPDATE users SET points=points-? WHERE id=? AND points>=?' + CAPX + ' AND ' + LEDG).bind(amt, user.id, amt, ...gC, ...gL),
+            env.DB.prepare("INSERT INTO points_ledger(user_id,delta,kind,ts,ref) SELECT u.id, CAST(?*?+u.frac+1e-9 AS INTEGER), 'support_credit', ?, ? FROM users u WHERE u.id=? AND " + LEDG).bind(amt, RATIO, nowS, refS + 'a', nv.author_id, ...gL),
+            env.DB.prepare("INSERT INTO transfers(from_id,to_id,amount,ts,kind,credited,novel_id) SELECT ?,?,?,?, 'support', CAST(?*?+u.frac+1e-9 AS INTEGER), ? FROM users u WHERE u.id=? AND " + LEDG).bind(user.id, nv.author_id, amt, nowS, amt, RATIO, nv.id, nv.author_id, ...gL),
+            env.DB.prepare('UPDATE users SET points=points+CAST(?*?+frac+1e-9 AS INTEGER), frac=(?*?+frac)-CAST(?*?+frac+1e-9 AS INTEGER) WHERE id=? AND ' + LEDG).bind(amt, RATIO, amt, RATIO, amt, RATIO, nv.author_id, ...gL)
+          ];
+          if (iks) sb.push(env.DB.prepare('UPDATE idem SET result=? WHERE k=? AND owner=? AND ' + LEDG).bind(JSON.stringify(outS), iks, iwo, ...gL));
+          const rs = await env.DB.batch(sb);
+          if (!(rs[0].meta && rs[0].meta.changes > 0)) {   // المحكِّم رفض: لم يُطبق أي قيد — ميّز السبب للرد
+            const _pc = await env.DB.prepare("SELECT COALESCE(SUM(amount),0) s FROM transfers WHERE from_id=? AND to_id=? AND kind='support' AND ts>=?").bind(user.id, nv.author_id, nowS - 864e5).first();
+            await idemFail(env, iks, iwo);
+            if ((_pc ? _pc.s : 0) + amt > 5000) return json({ error: 'pair_cap' }, 429);
+            return json({ error: 'insufficient_points' }, 402);
+          }
+        } catch (e) { await idemFail(env, iks, iwo); return json({ error: 'failed' }, 500); }
         return json(outS);
       }
       // تحويل نقاط بين الحسابات (للأدمن أو Pro) بحد وحيد هو رصيد المرسل
@@ -1242,44 +1250,48 @@ const app = {
           }
         }
         const price = ch.points_price;
-        // الأدمن رصيده غير محدود (لا يُخصم منه) لكن المالك يستلم حصته كاملة مثل أي دفعة
-        // معاملة واحدة مشروطة برصيد القارئ، الخصم آخراً — الجولة 19: كل قيد مشروط أيضاً بقيمة frac المقروءة مع إعادة المحاولة عند تعارضها
-        let doneU = false, cr = 0;
-        for (let _try = 0; _try < 3 && !doneU; _try++) {
-          const auU = await env.DB.prepare('SELECT frac FROM users WHERE id=?').bind(nv.author_id).first();
-          const spU = splitShare(price, 3 / 10, auU && auU.frac); cr = spU.credited;   // حصة المالك 70% بدقة مع حمل الكسر المرحَّل (قرار المالك «أ»)
-          const G4 = user.role !== 'admin' ? 'EXISTS(SELECT 1 FROM users WHERE id=? AND points>=?)' : '1=1';
-          const gD = user.role !== 'admin' ? [user.id, price] : [];
-          const FRG = ' AND EXISTS(SELECT 1 FROM users WHERE id=? AND frac=?)';
-          const gF = [nv.author_id, auU && auU.frac || 0];
+        // الجولة 24: نمط LEDG المُتحقق منه في pro/activate — قيد خصم القارئ في الدفتر أولاً هو المحكِّم (بحارس الرصيد)، وكل قيد بعده مشروط بوجوده بمرجع فريد لكل محاولة، وحصة الكاتب تُحسب داخل SQL من الكسر الحالي بلا قراءة مسبقة ولا حلقة إعادة (إصلاح P0 مراجعة r23: حارس الكسر القديم كان يكسر القيود التالية لمنح الكاتب بصمت فيبقى الفتح بلا خصم)
+        const nowU = Date.now();
+        const auU = await env.DB.prepare('SELECT frac FROM users WHERE id=?').bind(nv.author_id).first();
+        const crD = splitShare(price, 3 / 10, auU && auU.frac).credited;   // لعرض الرد فقط — القيد الفعلي يُحسب داخل SQL والدفتر هو المرجع
+        if (user.role === 'admin') {
+          // الأدمن رصيده غير محدود (لا يُخصم منه) والمالك يستلم حصته: الفتح نفسه هو المحكِّم بمفتاحه الفريد، وقيود الكاتب مشروطة بوجوده
+          const ULK = 'EXISTS(SELECT 1 FROM chapter_unlocks WHERE user_id=? AND novel_id=? AND n=?)';
+          const gU = [user.id, nv.id, +mt[2]];
           try {
-            const ub = [
-              env.DB.prepare('INSERT INTO chapter_unlocks(user_id,novel_id,n,paid,ts) SELECT ?,?,?,?,? WHERE ' + G4 + FRG).bind(user.id, nv.id, +mt[2], price, Date.now(), ...gD, ...gF),
-              env.DB.prepare('UPDATE users SET points=points+?, frac=? WHERE id=? AND frac=? AND ' + G4).bind(cr, spU.frac, nv.author_id, auU && auU.frac || 0, ...gD),
-              env.DB.prepare('INSERT INTO transfers(from_id,to_id,amount,ts,kind,credited,novel_id) SELECT ?,?,?,?,?,?,? WHERE ' + G4 + FRG).bind(user.id, nv.author_id, price, Date.now(), 'unlock', cr, nv.id, ...gD, ...gF),
-              env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,?,?,? WHERE ' + G4 + FRG).bind(nv.author_id, cr, 'unlock_credit', Date.now(), ...gD, ...gF)
-            ];
-            if (user.role !== 'admin') {
-              ub.push(env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,?,?,? WHERE ' + G4 + FRG).bind(user.id, -price, 'unlock', Date.now(), ...gD, ...gF));
-              ub.push(env.DB.prepare('UPDATE users SET points=points-? WHERE id=? AND points>=?' + FRG).bind(price, user.id, price, ...gF));
-            }
-            const ru = await env.DB.batch(ub);
-            if (user.role !== 'admin' && !(ru[ru.length - 1].meta && ru[ru.length - 1].meta.changes > 0)) {
-              const _bal = await env.DB.prepare('SELECT points FROM users WHERE id=?').bind(user.id).first();
-              if (_bal && _bal.points >= price) continue;   // الرصيد كافٍ إذاً التعارض على الكسر — أعد بقراءة جديدة
-              return json({ error: 'insufficient_points', need: price, points: user.points }, 402);
-            }
-            if (!(ru[1].meta && ru[1].meta.changes > 0)) continue;   // تعارض كسر: لم يُطبق شيء — أعد بقراءة جديدة
-            doneU = true;
+            await env.DB.batch([
+              env.DB.prepare('INSERT INTO chapter_unlocks(user_id,novel_id,n,paid,ts) VALUES(?,?,?,?,?)').bind(user.id, nv.id, +mt[2], price, nowU),
+              env.DB.prepare("INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT u.id, CAST(?*0.7+u.frac+1e-9 AS INTEGER), 'unlock_credit', ? FROM users u WHERE u.id=? AND " + ULK).bind(price, nowU, nv.author_id, ...gU),
+              env.DB.prepare("INSERT INTO transfers(from_id,to_id,amount,ts,kind,credited,novel_id) SELECT ?,?,?,?, 'unlock', CAST(?*0.7+u.frac+1e-9 AS INTEGER), ? FROM users u WHERE u.id=? AND " + ULK).bind(user.id, nv.author_id, price, nowU, price, nv.id, nv.author_id, ...gU),
+              env.DB.prepare('UPDATE users SET points=points+CAST(?*0.7+frac+1e-9 AS INTEGER), frac=(?*0.7+frac)-CAST(?*0.7+frac+1e-9 AS INTEGER) WHERE id=? AND ' + ULK).bind(price, price, price, nv.author_id, ...gU)
+            ]);
           } catch (e) {
-            // الجولة 19: تعارض فتح متزامن (المفتاح الفريد) — المعاملة أُسقطت كاملة؛ إن كان الفصل فُتح فأجب already بدل 500
-            const had2 = await env.DB.prepare('SELECT 1 x FROM chapter_unlocks WHERE user_id=? AND novel_id=? AND n=?').bind(user.id, nv.id, +mt[2]).first();
-            if (had2) return json({ ok: true, already: true, spent: 0 });
+            const had3 = await env.DB.prepare('SELECT 1 x FROM chapter_unlocks WHERE user_id=? AND novel_id=? AND n=?').bind(user.id, nv.id, +mt[2]).first();
+            if (had3) return json({ ok: true, already: true, spent: 0 });   // تعارض فتح متزامن: الدفعة تُراجعت كاملة (معاملة واحدة)
             return json({ error: 'failed' }, 500);
           }
+          return json({ ok: true, spent: 0, credited: crD });
         }
-        if (!doneU) return json({ error: 'state_changed' }, 409);
-        return json({ ok: true, spent: user.role !== 'admin' ? price : 0, credited: cr });
+        const refU = 'ul' + rnd(14);
+        const LEDG = "EXISTS(SELECT 1 FROM points_ledger WHERE user_id=? AND kind='unlock' AND ref=? AND ts=?)";
+        const gL = [user.id, refU, nowU];
+        try {
+          const ub = [
+            env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts,ref) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND points>=?)').bind(user.id, -price, 'unlock', nowU, refU, user.id, price),
+            env.DB.prepare('UPDATE users SET points=points-? WHERE id=? AND points>=? AND ' + LEDG).bind(price, user.id, price, ...gL),
+            env.DB.prepare('INSERT INTO chapter_unlocks(user_id,novel_id,n,paid,ts) SELECT ?,?,?,?,? WHERE ' + LEDG).bind(user.id, nv.id, +mt[2], price, nowU, ...gL),
+            env.DB.prepare("INSERT INTO points_ledger(user_id,delta,kind,ts,ref) SELECT u.id, CAST(?*0.7+u.frac+1e-9 AS INTEGER), 'unlock_credit', ?, ? FROM users u WHERE u.id=? AND " + LEDG).bind(price, nowU, refU + 'a', nv.author_id, ...gL),
+            env.DB.prepare("INSERT INTO transfers(from_id,to_id,amount,ts,kind,credited,novel_id) SELECT ?,?,?,?, 'unlock', CAST(?*0.7+u.frac+1e-9 AS INTEGER), ? FROM users u WHERE u.id=? AND " + LEDG).bind(user.id, nv.author_id, price, nowU, price, nv.id, nv.author_id, ...gL),
+            env.DB.prepare('UPDATE users SET points=points+CAST(?*0.7+frac+1e-9 AS INTEGER), frac=(?*0.7+frac)-CAST(?*0.7+frac+1e-9 AS INTEGER) WHERE id=? AND ' + LEDG).bind(price, price, price, nv.author_id, ...gL)
+          ];
+          const ru = await env.DB.batch(ub);
+          if (!(ru[0].meta && ru[0].meta.changes > 0)) return json({ error: 'insufficient_points', need: price, points: user.points }, 402);   // حارس الرصيد في المحكِّم هو من يمنع — لم يُطبق أي قيد
+        } catch (e) {
+          const had2 = await env.DB.prepare('SELECT 1 x FROM chapter_unlocks WHERE user_id=? AND novel_id=? AND n=?').bind(user.id, nv.id, +mt[2]).first();
+          if (had2) return json({ ok: true, already: true, spent: 0 });   // تعارض فتح متزامن: المفتاح الفريد أسقط الدفعة الثانية كاملة
+          return json({ error: 'failed' }, 500);
+        }
+        return json({ ok: true, spent: price, credited: crD });
       }
       // رفع رواية جديدة بفصولها (30 نقطة للرواية و10 للفصل)
       if (p === '/api/upload' && m === 'POST') {
@@ -1537,7 +1549,7 @@ const TR_USER_DAY_CHARS = 45000;
 async function trQuotaUser(env, uid, chars) {
   const d = new Date().toISOString().slice(0, 10);
   await env.DB.prepare('INSERT OR IGNORE INTO ai_user_day(user_id,d,n) VALUES(?,?,0)').bind(uid, d).run();
-  const r = await env.DB.prepare('UPDATE ai_user_day SET n=n+? WHERE user_id=? AND d=? AND n+?<=?').bind(chars, uid, chars, TR_USER_DAY_CHARS).run();
+  const r = await env.DB.prepare('UPDATE ai_user_day SET n=n+? WHERE user_id=? AND d=? AND n+?<=?').bind(chars, uid, d, chars, TR_USER_DAY_CHARS).run();
   return (r.meta && r.meta.changes) > 0;
 }
 async function trUnquotaUser(env, uid, chars, day) { try { await env.DB.prepare('UPDATE ai_user_day SET n=MAX(0,n-?) WHERE user_id=? AND d=?').bind(chars, uid, day || new Date().toISOString().slice(0, 10)).run(); } catch {} }

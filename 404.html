@@ -1,30 +1,30 @@
 <!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>الصفحة غير موجودة | عالم الخيال</title><meta name="description" content="الصفحة غير موجودة — عالم الخيال"><link rel="stylesheet" href="/style.css"><script>try{document.documentElement.dataset.theme=localStorage.getItem("gw_theme")||"night"}catch(e){}</script><link rel="stylesheet" href="/themes.css"></head><body data-page="404"><main id="app">
-<div class="legal" id="lg_ar" style="text-align:center;padding:50px 30px">
+<div class="legal s1" id="lg_ar">
 <h1>الصفحة غير موجودة</h1>
 <p>يبدو أنك وصلت إلى بوابة لا تؤدي إلى أي عالم... الصفحة التي تبحث عنها غير موجودة أو نُقلت.</p>
-<p style="margin-top:24px"><a href="/"><button class="gold">العودة إلى الرئيسية</button></a> <a href="/library"><button class="gold" style="background:#1a2f55">استكشف الروايات</button></a></p>
+<p class="s2"><a href="/"><button class="gold">العودة إلى الرئيسية</button></a> <a href="/library"><button class="gold s3">استكشف الروايات</button></a></p>
 </div>
-<div class="legal" id="lg_en" dir="ltr" style="display:none" style="text-align:center;padding:50px 30px">
+<div class="legal hiden" id="lg_en" dir="ltr">
 <h1>Page not found</h1>
 <p>Looks like you stepped through a portal to nowhere... The page you're looking for doesn't exist or has moved.</p>
-<p style="margin-top:24px"><a href="/"><button class="gold">Back to home</button></a> <a href="/library"><button class="gold" style="background:#1a2f55">Explore novels</button></a></p>
+<p class="s2"><a href="/"><button class="gold">Back to home</button></a> <a href="/library"><button class="gold s3">Explore novels</button></a></p>
 </div>
-<div class="legal" id="lg_fr" dir="ltr" style="display:none" style="text-align:center;padding:50px 30px">
+<div class="legal hiden" id="lg_fr" dir="ltr">
 <h1>Page introuvable</h1>
 <p>On dirait que vous avez franchi un portail vers nulle part... La page que vous cherchez n'existe pas ou a été déplacée.</p>
-<p style="margin-top:24px"><a href="/"><button class="gold">Retour à l'accueil</button></a> <a href="/library"><button class="gold" style="background:#1a2f55">Explorer les romans</button></a></p>
+<p class="s2"><a href="/"><button class="gold">Retour à l'accueil</button></a> <a href="/library"><button class="gold s3">Explorer les romans</button></a></p>
 </div>
-<div class="legal" id="lg_de" dir="ltr" style="display:none" style="text-align:center;padding:50px 30px">
+<div class="legal hiden" id="lg_de" dir="ltr">
 <h1>Seite nicht gefunden</h1>
 <p>Sieht so aus, als wärst du durch ein Portal ins Nirgendwo getreten... Die gesuchte Seite existiert nicht oder wurde verschoben.</p>
-<p style="margin-top:24px"><a href="/"><button class="gold">Zur Startseite</button></a> <a href="/library"><button class="gold" style="background:#1a2f55">Romane entdecken</button></a></p>
+<p class="s2"><a href="/"><button class="gold">Zur Startseite</button></a> <a href="/library"><button class="gold s3">Romane entdecken</button></a></p>
 </div>
-<div class="legal" id="lg_es" dir="ltr" style="display:none" style="text-align:center;padding:50px 30px">
+<div class="legal hiden" id="lg_es" dir="ltr">
 <h1>Página no encontrada</h1>
 <p>Parece que cruzaste un portal hacia la nada... La página que buscas no existe o se ha movido.</p>
-<p style="margin-top:24px"><a href="/"><button class="gold">Volver al inicio</button></a> <a href="/library"><button class="gold" style="background:#1a2f55">Explorar novelas</button></a></p>
+<p class="s2"><a href="/"><button class="gold">Volver al inicio</button></a> <a href="/library"><button class="gold s3">Explorar novelas</button></a></p>
 </div>
 </main><script src="/app.js"></script><script>
 /* إظهار نسخة اللغة الحالية من الصفحة ومتابعة تبديل اللغة من القائمة (بأمر المالك 2-12) */
-(function(){function pick(){var L="ar";try{L=localStorage.getItem("gwl")||"ar"}catch(e){}["ar","en","fr","de","es"].forEach(function(x){var e=document.getElementById("lg_"+x);if(e)e.style.display=x===L?"":"none"})}pick();document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-l]");if(t)setTimeout(pick,50)})})();
+(function(){function pick(){var L="ar";try{L=localStorage.getItem("gwl")||"ar"}catch(e){}["ar","en","fr","de","es"].forEach(function(x){var e=document.getElementById("lg_"+x);if(e)e.classList[x===L?"remove":"add"]("hiden")})}pick();document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-l]");if(t)setTimeout(pick,50)})})();
 </script></body></html>

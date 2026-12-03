@@ -291,7 +291,11 @@ const app = {
       if (p.startsWith('/api/internal/')) {
         let imt;
         const ikey = req.headers.get('x-internal-key') || '';
-        if (!env.INTERNAL_KEY || !(await seq(ikey, String(env.INTERNAL_KEY)))) return json({ error: 'forbidden' }, 403);
+        // الجولة 28 (بموافقة المالك 3:43 م): فصل مفاتيح المسارات الداخلية — INTERNAL_PAY_KEY لمسارات الدفع، INTERNAL_ADMIN_KEY للإدارة، PAY_SERVICE_KEY صادراً لخدمة الدفع.
+        // كل مفتاح يسقط إلى INTERNAL_KEY القديم إن لم يُضبط، فالنشر بلا إعداد بيئة لا يكسر شيئاً — وبمجرد ضبط المفتاح الخاص يصبح إلزامياً ولا يُقبل القديم في مساره.
+        const _isPay = p.startsWith('/api/internal/payment/');
+        const _want = _isPay ? (env.INTERNAL_PAY_KEY || env.INTERNAL_KEY) : (env.INTERNAL_ADMIN_KEY || env.INTERNAL_KEY);
+        if (!_want || !(await seq(ikey, String(_want)))) return json({ error: 'forbidden' }, 403);
         { const _b = await bucket(env, 'int:' + ipKey(req.headers.get('cf-connecting-ip') || 'x'), 300, 3600e3); if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }   // الجولة 25 (تدقيق r22 C-2): حد معدل على كل النقاط الداخلية — ipKey مباشرةً لأن ip يُحسب بعد هذه الكتلة (إصلاح الجولة 26)
         // مسح كل طلبات الشحن القديمة (بأمر المالك 1-12): حذف كامل مع إرجاع عدد المحذوف
         // حذف رواية بمسار الأدمن دون جلسة (بأمر المالك 1-12 14:12): نفس منطق حذف الأدمن — السبب إجباري ويُسجَّل في deletion_log بدور admin
@@ -499,13 +503,19 @@ const app = {
         const n = await env.DB.prepare("SELECT id,title,synopsis,lang,author_name,views,status,author_id,cover,is_test,completed,next_drop,sched_tz FROM novels WHERE id=?").bind(mt[1]).first();
         if (!n || (n.status !== 'published' && !(user && (user.id === n.author_id)))) return json({ error: 'not_found' }, 404);
         const canE0 = !!(user && user.id === n.author_id);   // المجدولة (publish_at مستقبلي) تُخفى عن غير المالك — بأمر المالك 2-12 (16:56)
+        // الجولة 28 (بموافقة المالك 3:43 م): ترقيم فصول اختياري — ?chapters_limit=50&chapters_after=N، وبلا المعاملين السلوك القديم (كل الفصول)
+        const uq = new URL(req.url).searchParams;
+        const cl = Math.min(500, Math.max(0, parseInt(uq.get('chapters_limit') || '0', 10) || 0));
+        const ca = Math.max(0, parseInt(uq.get('chapters_after') || '0', 10) || 0);
+        const pgLim = cl ? ' LIMIT ' + (cl + 1) : '', pgB = cl ? [ca] : [];
         const c = canE0
-          ? await env.DB.prepare("SELECT n,title,locked,points_price,lock_until,publish_at FROM chapters WHERE novel_id=? ORDER BY n").bind(mt[1]).all()
-          : await env.DB.prepare("SELECT n,title,locked,points_price,lock_until FROM chapters WHERE novel_id=? AND (publish_at IS NULL OR publish_at<=?) ORDER BY n").bind(mt[1], Date.now()).all();
+          ? await env.DB.prepare("SELECT n,title,locked,points_price,lock_until,publish_at FROM chapters WHERE novel_id=?" + (cl ? ' AND n>?' : '') + " ORDER BY n" + pgLim).bind(mt[1], ...pgB).all()
+          : await env.DB.prepare("SELECT n,title,locked,points_price,lock_until FROM chapters WHERE novel_id=? AND (publish_at IS NULL OR publish_at<=?)" + (cl ? ' AND n>?' : '') + " ORDER BY n" + pgLim).bind(mt[1], Date.now(), ...pgB).all();
         let fav = false;
         if (user) fav = !!(await env.DB.prepare('SELECT 1 x FROM favorites WHERE user_id=? AND novel_id=?').bind(user.id, mt[1]).first());
         const can_edit = !!(user && (user.id === n.author_id));
-        let nn = n, cc = c.results;
+        let nn = n, cc = c.results, chapters_next = null;
+        if (cl && cc.length > cl) { chapters_next = cc[cl - 1].n; cc = cc.slice(0, cl); }   // جلبنا واحداً زائداً لنعرف إن كان هناك المزيد
         if (LG && !can_edit) {
           const t = await env.DB.prepare('SELECT title,synopsis FROM novel_tr WHERE novel_id=? AND lang=?').bind(mt[1], LG).first();
           if (t) nn = { ...n, title: t.title || n.title, synopsis: t.synopsis || n.synopsis };
@@ -515,8 +525,11 @@ const app = {
         }
         // علامة الفصول التي فتحها هذا المستخدم بالدفع (تُعرض بدون قفل)
         if (user) { const uu = await env.DB.prepare('SELECT n FROM chapter_unlocks WHERE user_id=? AND novel_id=?').bind(user.id, mt[1]).all(); const us = new Set(uu.results.map(x => x.n)); cc = cc.map(x => (x.locked && (us.has(x.n) || can_edit)) ? { ...x, u: 1 } : x); }
+        const chapters_total = canE0
+          ? (await env.DB.prepare('SELECT COUNT(*) c FROM chapters WHERE novel_id=?').bind(mt[1]).first()).c
+          : (await env.DB.prepare('SELECT COUNT(*) c FROM chapters WHERE novel_id=? AND (publish_at IS NULL OR publish_at<=?)').bind(mt[1], Date.now()).first()).c;
         let tr_missing = 0;
-        if (LG && LG !== n.lang && !can_edit) { const h = await env.DB.prepare('SELECT COUNT(*) c FROM chapter_tr WHERE novel_id=? AND lang=? AND body IS NOT NULL AND body<>\'\'').bind(mt[1], LG).first(); tr_missing = Math.max(0, cc.length - (h ? h.c : 0)); }
+        if (LG && LG !== n.lang && !can_edit) { const h = await env.DB.prepare('SELECT COUNT(*) c FROM chapter_tr WHERE novel_id=? AND lang=? AND body IS NOT NULL AND body<>\'\'').bind(mt[1], LG).first(); tr_missing = Math.max(0, chapters_total - (h ? h.c : 0)); }
         const gres = await env.DB.prepare('SELECT genre FROM novel_genres WHERE novel_id=?').bind(mt[1]).all();   // تصنيفات الرواية (حتى 7)
         const auv = n.author_id ? effSub(await env.DB.prepare('SELECT role,pro,pro_tier,pro_until,next_tier,next_until FROM users WHERE id=?').bind(n.author_id).first()) : null;   // لعرض نسبة الدعم الصحيحة (VIP 85/15)
         nn = Object.assign({}, nn, { author_admin: !!(auv && auv.role === 'admin') });   // علم عرض فقط لشارة VIP 10 (بأمر المالك 30-11)
@@ -524,7 +537,7 @@ const app = {
         const rts = await env.DB.prepare('SELECT AVG(score) a, COUNT(*) c FROM ratings WHERE novel_id=?').bind(mt[1]).first();
         let my_rate = null;
         if (user) { const mr = await env.DB.prepare('SELECT score FROM ratings WHERE user_id=? AND novel_id=?').bind(user.id, mt[1]).first(); my_rate = mr ? mr.score : null; }
-        return json({ novel: nn, chapters: cc, fav, can_edit, author_vip: !!(auv && tierRank(auv) >= 4), author_share: Math.round((1 - supportCut(auv)) * 1000) / 10, tr_missing, tr_price: TR_PRICE, tr_lang: LG, genres: gres.results.length ? gres.results.map(x => x.genre) : (n.genre ? [n.genre] : []), rating: { avg: rts && rts.a ? Math.round(rts.a * 10) / 10 : null, count: (rts && rts.c) || 0, my: my_rate } });
+        return json({ novel: nn, chapters: cc, chapters_total, chapters_next, fav, can_edit, author_vip: !!(auv && tierRank(auv) >= 4), author_share: Math.round((1 - supportCut(auv)) * 1000) / 10, tr_missing, tr_price: TR_PRICE, tr_lang: LG, genres: gres.results.length ? gres.results.map(x => x.genre) : (n.genre ? [n.genre] : []), rating: { avg: rts && rts.a ? Math.round(rts.a * 10) / 10 : null, count: (rts && rts.c) || 0, my: my_rate } });
       }
       if (p === '/api/imp/translation' && m === 'GET') {
         { const _b = await bucket(env, 'imp:' + ipKey(req.headers.get('cf-connecting-ip') || 'x'), 30, 3600e3); if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }   // مراجعة الرقم الثاني 3-12: حد معدل للتصدير مثل الاستيراد
@@ -900,7 +913,7 @@ const app = {
         const oid = 'sp_' + rnd(16);
         // رابط الدفع يُطلب من خدمة الدفع (بايثون) عند توفرها — وهي من لا يقرر المبلغ أبداً، النظام هنا هو من حدده
         let checkout = null, ptest = 0, perr = null;
-        if (env.PAY_BASE) { try { const rr = await fetch(String(env.PAY_BASE) + '/create', { method: 'POST', headers: { 'content-type': 'application/json', 'x-internal-key': String(env.INTERNAL_KEY || '') }, body: JSON.stringify({ order_id: oid, amount_egp: egp, currency: 'EGP', title: 'support' }) }); const pj = await rr.json().catch(() => null); if (rr.ok && pj) { checkout = pj.checkout_url || null; ptest = pj.test ? 1 : 0; } else if (pj && pj.error) perr = pj.error; } catch {} }
+        if (env.PAY_BASE) { try { const rr = await fetch(String(env.PAY_BASE) + '/create', { method: 'POST', headers: { 'content-type': 'application/json', 'x-internal-key': String(env.PAY_SERVICE_KEY || env.INTERNAL_KEY || '') }, body: JSON.stringify({ order_id: oid, amount_egp: egp, currency: 'EGP', title: 'support' }) }); const pj = await rr.json().catch(() => null); if (rr.ok && pj) { checkout = pj.checkout_url || null; ptest = pj.test ? 1 : 0; } else if (pj && pj.error) perr = pj.error; } catch {} }
         // بأمر المالك 1-12: أي عطل في البوابة (مفاتيح ناقصة/البوابة لا تستجيب/أي خطأ) يلغي العملية كلها — لا تُنشأ عملية ولا تُضاف نقاط، ولا يوجد أي مسار تجريبي
         if (perr || !checkout) return json({ error: 'payment_unavailable' }, 503);
         await env.DB.prepare("INSERT INTO payments(order_id,user_id,kind,usd_cents,egp,points,status,created,updated,test) VALUES(?,?,?,?,?,0,'PENDING',?,?,?)").bind(oid, user.id, 'site_support', cents, egp, Date.now(), Date.now(), ptest).run();
@@ -919,7 +932,7 @@ const app = {
         const pts = cents * 10;
         const oid = 'tp_' + rnd(16);
         let checkout = null, ptest = 0, perr = null;
-        if (env.PAY_BASE) { try { const rr = await fetch(String(env.PAY_BASE) + '/create', { method: 'POST', headers: { 'content-type': 'application/json', 'x-internal-key': String(env.INTERNAL_KEY || '') }, body: JSON.stringify({ order_id: oid, amount_egp: egp, currency: 'EGP', title: 'topup' }) }); const pj = await rr.json().catch(() => null); if (rr.ok && pj) { checkout = pj.checkout_url || null; ptest = pj.test ? 1 : 0; } else if (pj && pj.error) perr = pj.error; } catch {} }
+        if (env.PAY_BASE) { try { const rr = await fetch(String(env.PAY_BASE) + '/create', { method: 'POST', headers: { 'content-type': 'application/json', 'x-internal-key': String(env.PAY_SERVICE_KEY || env.INTERNAL_KEY || '') }, body: JSON.stringify({ order_id: oid, amount_egp: egp, currency: 'EGP', title: 'topup' }) }); const pj = await rr.json().catch(() => null); if (rr.ok && pj) { checkout = pj.checkout_url || null; ptest = pj.test ? 1 : 0; } else if (pj && pj.error) perr = pj.error; } catch {} }
         // بأمر المالك 1-12: أي عطل في البوابة (مفاتيح ناقصة/البوابة لا تستجيب/أي خطأ) يلغي العملية كلها — لا تُنشأ عملية ولا تُضاف نقاط، ولا يوجد أي مسار تجريبي
         if (perr || !checkout) return json({ error: 'payment_unavailable' }, 503);
         await env.DB.prepare("INSERT INTO payments(order_id,user_id,kind,usd_cents,egp,points,status,created,updated,test) VALUES(?,?,?,?,?,?,'PENDING',?,?,?)").bind(oid, user.id, 'topup', cents, egp, pts, Date.now(), Date.now(), ptest).run();
@@ -1758,7 +1771,8 @@ export default {
         const ep = await cacheEpoch(env);
         const bucket = Math.floor(Date.now() / 6e4);
         const _lg0 = (ck.match(/(?:^|;\s*)gwl=(\w+)/) || [])[1] || 'ar'; const lg = TR_LANGS[_lg0] ? _lg0 : 'ar';   // الجولة 15: لغة معروفة فقط في مفتاح الكاش
-        const qp = new URLSearchParams(); for (const qk of ['limit', 'after']) { const qv = url.searchParams.get(qk); if (qv) qp.set(qk, qv); }   // الجولة 18: وسائط معروفة فقط في مفتاح الكاش — وسيط عشوائي لا يفرغ الكاش
+        // الجولة 28: وسائط ترقيم الفصول جزء من مفتاح الكاش — وإلا رجعت نسخة واحدة لكل الصفحات
+        const qp = new URLSearchParams(); for (const qk of ['limit', 'after', 'chapters_limit', 'chapters_after']) { const qv = url.searchParams.get(qk); if (qv) qp.set(qk, qv); }   // الجولة 18: وسائط معروفة فقط في مفتاح الكاش — وسيط عشوائي لا يفرغ الكاش
         const qs = qp.toString();
         key = new Request(url.origin + url.pathname + (qs ? '?' + qs + '&' : '?') + '__e=' + ep + '&__b=' + bucket + '&__l=' + lg, { method: 'GET' });
         const hit = await caches.default.match(key);

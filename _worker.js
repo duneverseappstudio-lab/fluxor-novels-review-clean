@@ -233,6 +233,19 @@ async function slideLimit(env, key, max, windowMs) {
   const o = await env.DB.prepare('SELECT MIN(ts) m FROM rl2 WHERE k>=? AND k<? AND ts>?').bind(pre, hi, now - windowMs).first();   // أقدم قراءة داخل النافذة
   return { ok: false, retry: o && o.m ? Math.max(1, Math.ceil((o.m + windowMs - now) / 1000)) : 60 };
 }
+/* مراجعة 3-12 (F-04): رابط الدفع القادم من خدمة الدفع لا يُعاد للواجهة إلا إذا كان https ونطاقه داخل قائمة سماح
+   (PAY_ALLOWED_HOSTS أو نطاق PAY_BASE). القائمة الافتراضية تكفي ما دامت البوابة على نفس النطاق. */
+function safeCheckout(u, env) {
+  try {
+    const x = new URL(String(u || ''));
+    if (x.protocol !== 'https:') return null;
+    const allow = String(env.PAY_ALLOWED_HOSTS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+    if (!allow.length && env.PAY_BASE) { try { allow.push(new URL(String(env.PAY_BASE)).hostname.toLowerCase()); } catch {} }
+    if (!allow.length) return x.href;
+    const h = x.hostname.toLowerCase();
+    return allow.some(a => h === a || h.endsWith('.' + a)) ? x.href : null;
+  } catch { return null; }
+}
 // إنشاء جلسة جديدة وتخزين تجزئة رمزها
 async function session(env, uid) {
   const token = rnd(32);
@@ -497,6 +510,8 @@ const app = {
       let mt;
       // صورة غلاف الرواية
       if ((mt = p.match(/^\/api\/covers\/([\w-]+)$/)) && m === 'GET') {
+        /* مراجعة 3-12 (F-01): حد معدل مستقل للأغلفة — كانت معفاة من الحد العام وبلا حد خاص، فكل طلب يفتح استعلام D1 وفك base64 */
+        { const _b = await bucket(env, 'cv:' + ip, 1500, 3600e3); if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }
         const cv = await env.DB.prepare('SELECT c.mime,c.data,n.status,n.author_id FROM covers c JOIN novels n ON n.id=c.novel_id WHERE c.novel_id=?').bind(mt[1]).first();
         if (!cv || (cv.status !== 'published' && !(user && (user.id === cv.author_id)))) return json({ error: 'not_found' }, 404);
         const bin = Uint8Array.from(atob(cv.data), ch => ch.charCodeAt(0));
@@ -918,7 +933,7 @@ const app = {
         const oid = 'sp_' + rnd(16);
         // رابط الدفع يُطلب من خدمة الدفع (بايثون) عند توفرها — وهي من لا يقرر المبلغ أبداً، النظام هنا هو من حدده
         let checkout = null, ptest = 0, perr = null;
-        if (env.PAY_BASE) { try { const rr = await fetch(String(env.PAY_BASE) + '/create', { method: 'POST', headers: { 'content-type': 'application/json', 'x-internal-key': String(env.PAY_SERVICE_KEY || env.INTERNAL_KEY || '') }, body: JSON.stringify({ order_id: oid, amount_egp: egp, currency: 'EGP', title: 'support' }) }); const pj = await rr.json().catch(() => null); if (rr.ok && pj) { checkout = pj.checkout_url || null; ptest = pj.test ? 1 : 0; } else if (pj && pj.error) perr = pj.error; } catch {} }
+        if (env.PAY_BASE) { try { const rr = await fetch(String(env.PAY_BASE) + '/create', { method: 'POST', headers: { 'content-type': 'application/json', 'x-internal-key': String(env.PAY_SERVICE_KEY || env.INTERNAL_KEY || '') }, body: JSON.stringify({ order_id: oid, amount_egp: egp, currency: 'EGP', title: 'support' }) }); const pj = await rr.json().catch(() => null); if (rr.ok && pj) { checkout = safeCheckout(pj.checkout_url, env); ptest = pj.test ? 1 : 0; if (!checkout && pj.checkout_url) perr = 'bad_checkout_url'; } else if (pj && pj.error) perr = pj.error; } catch {} }
         // بأمر المالك 1-12: أي عطل في البوابة (مفاتيح ناقصة/البوابة لا تستجيب/أي خطأ) يلغي العملية كلها — لا تُنشأ عملية ولا تُضاف نقاط، ولا يوجد أي مسار تجريبي
         if (perr || !checkout) return json({ error: 'payment_unavailable' }, 503);
         await env.DB.prepare("INSERT INTO payments(order_id,user_id,kind,usd_cents,egp,points,status,created,updated,test) VALUES(?,?,?,?,?,0,'PENDING',?,?,?)").bind(oid, user.id, 'site_support', cents, egp, Date.now(), Date.now(), ptest).run();
@@ -937,7 +952,7 @@ const app = {
         const pts = cents * 10;
         const oid = 'tp_' + rnd(16);
         let checkout = null, ptest = 0, perr = null;
-        if (env.PAY_BASE) { try { const rr = await fetch(String(env.PAY_BASE) + '/create', { method: 'POST', headers: { 'content-type': 'application/json', 'x-internal-key': String(env.PAY_SERVICE_KEY || env.INTERNAL_KEY || '') }, body: JSON.stringify({ order_id: oid, amount_egp: egp, currency: 'EGP', title: 'topup' }) }); const pj = await rr.json().catch(() => null); if (rr.ok && pj) { checkout = pj.checkout_url || null; ptest = pj.test ? 1 : 0; } else if (pj && pj.error) perr = pj.error; } catch {} }
+        if (env.PAY_BASE) { try { const rr = await fetch(String(env.PAY_BASE) + '/create', { method: 'POST', headers: { 'content-type': 'application/json', 'x-internal-key': String(env.PAY_SERVICE_KEY || env.INTERNAL_KEY || '') }, body: JSON.stringify({ order_id: oid, amount_egp: egp, currency: 'EGP', title: 'topup' }) }); const pj = await rr.json().catch(() => null); if (rr.ok && pj) { checkout = safeCheckout(pj.checkout_url, env); ptest = pj.test ? 1 : 0; if (!checkout && pj.checkout_url) perr = 'bad_checkout_url'; } else if (pj && pj.error) perr = pj.error; } catch {} }
         // بأمر المالك 1-12: أي عطل في البوابة (مفاتيح ناقصة/البوابة لا تستجيب/أي خطأ) يلغي العملية كلها — لا تُنشأ عملية ولا تُضاف نقاط، ولا يوجد أي مسار تجريبي
         if (perr || !checkout) return json({ error: 'payment_unavailable' }, 503);
         await env.DB.prepare("INSERT INTO payments(order_id,user_id,kind,usd_cents,egp,points,status,created,updated,test) VALUES(?,?,?,?,?,?,'PENDING',?,?,?)").bind(oid, user.id, 'topup', cents, egp, pts, Date.now(), Date.now(), ptest).run();
@@ -1776,7 +1791,9 @@ export default {
     if (env.DB && url.pathname.startsWith('/api/') && ctx && ctx.waitUntil) { try { ctx.waitUntil(trSweepAll(env).catch(() => {})); } catch {} }   /* الجولة 15: الكنس في الخلفية لا يؤخر الاستجابة — Pages بلا cron */
     let key = null;
     // لا كاش لأي طلب بجلسة (gw) أبدًا: لا بيانات مستخدم ولا مالك ولا نقاط تُخزَّن
-    if (req.method === 'GET' && env.DB && Date.now() > _ncUntil && !/(?:^|;\s*)gw=/.test(ck) && PUB_GET.some(r => r.test(url.pathname))) {
+    /* مراجعة 3-12 (F-01): الأغلفة صورة عامة ثابتة، فتُخدَم من الكاش حتى مع وجود كوكي جلسة — كان أي كوكي gw وهمي يعطّل الكاش ويفتح قاعدة البيانات */
+    const _cvPath = /^\/api\/covers\/[\w-]+$/.test(url.pathname);
+    if (req.method === 'GET' && env.DB && Date.now() > _ncUntil && (_cvPath || !/(?:^|;\s*)gw=/.test(ck)) && PUB_GET.some(r => r.test(url.pathname))) {
       try {
         await init(env);
         const ep = await cacheEpoch(env);
@@ -1799,7 +1816,7 @@ export default {
     stripCors(h);   // الجولة 35: لا ACAO:* على صفحات HTML — الموقع لا يحتاج CORS (بأمر المالك)
     // رفع الحقبة بعد أي كتابة ناجحة على واجهة API — تغطي كل مسارات التعديل الحالية والمستقبلية
     if (req.method !== 'GET' && req.method !== 'HEAD' && res.status < 300 && env.DB && PUB_WRITE.test(url.pathname)) { if (ctx && ctx.waitUntil) ctx.waitUntil(bumpEpoch(env)); else await bumpEpoch(env); }   // الجولة 18: قائمة السماح + الرفع في الخلفية
-    if (key && res.status === 200) {
+    if (key && res.status === 200 && !String(h.get('cache-control') || '').includes('no-store')) {   /* مراجعة 3-12: غلاف مسودة (no-store) لا يدخل كاش الجميع */
       h.set('Cache-Control', 'public, max-age=45');
       h.set('x-gw-cache', 'miss');
       const r2 = new Response(res.body, { status: res.status, headers: h });

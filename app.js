@@ -71,9 +71,10 @@ window.GWLOAD=load;
 /* بطاقتا الرواية في الشبكة والقائمة المميزة */
 function card(n){var bd="";try{var sn=+localStorage.getItem("gwseen_"+n.id)||0;if(sn>0&&(n.chapters|0)>sn&&(localStorage.getItem("gwpos_"+n.id)||localStorage.getItem("gwsh_"+n.id)))bd='<i class="nbdg">+'+GWN((n.chapters|0)-sn)+' فصل</i>'}catch(e){}return '<a class="card" href="/novel.html?id='+encodeURIComponent(n.id)+'">'+cover(n)+bd+'<h4 data-nt>'+esc(n.title)+'</h4><p>'+escU(n.author_name||"",n.author_admin)+' · '+GWN(n.chapters|0)+' فصل</p>'+(n.genres?'<small class="gn">'+esc(n.genres)+'</small>':'')+((n.completed|0)===1?'<small class="gn cmp">✔ مكتملة</small>':(n.completed|0)===2?'<small class="gn pau">⏸ متوقفة</small>':'')+'</a>'}
 function fcard(n){return '<a class="fc card" href="/novel.html?id='+encodeURIComponent(n.id)+'">'+cover(n,"wide",1)+'<h4 data-nt>'+esc(n.title)+'</h4><p>'+escU(n.author_name||"",n.author_admin)+'</p><div class="mt">👁 '+GWN(n.views|0)+' · '+GWN(n.chapters|0)+' فصل</div>'+(n.genres?'<small class="gn">'+esc(n.genres)+'</small>':'')+((n.completed|0)===1?'<small class="gn cmp">✔ مكتملة</small>':(n.completed|0)===2?'<small class="gn pau">⏸ متوقفة</small>':'')+'</a>'}
+function SKCARD(n){var h="",i;for(i=0;i<n;i++)h+='<div class="skc"><div class="skb"></div><div class="skl"></div><div class="skl skl2"></div></div>';return h}
 var empty='<div class="empty">لا توجد روايات بعد. ستظهر هنا أي رواية بعد رفعها ومراجعتها.</div>';
 /* الصفحة الرئيسية: أحدث الروايات والأكثر قراءة */
-if(cur==="home"){var g=document.getElementById("feat");g.innerHTML='<div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div>';load().then(function(a){g.className=a.length?"grid f4":"";g.innerHTML=a.length?a.slice(-4).reverse().map(fcard).join(""):empty}).catch(function(){g.className="";g.innerHTML='<div class="err">تعذر تحميل الروايات. حاول مرة أخرى.</div>'})}
+if(cur==="home"){var g=document.getElementById("feat");g.className="grid f4";g.innerHTML=SKCARD(4);load().then(function(a){g.className=a.length?"grid f4":"";g.innerHTML=a.length?a.slice(-4).reverse().map(fcard).join(""):empty}).catch(function(){g.className="";g.innerHTML='<div class="err">تعذر تحميل الروايات. حاول مرة أخرى.</div>'})}
 /* صفحة المكتبة: بحث وترتيب وتصفية باللغة */
 if(cur==="lib"){var all=[],g2=document.getElementById("lg"),q=document.getElementById("q"),so=document.getElementById("so"),la=document.getElementById("la"),lgs=document.getElementById("lgs"),selG2="";
 var qs=new URLSearchParams(location.search).get("q");if(qs)q.value=qs;
@@ -84,7 +85,7 @@ document.getElementById("cnt").textContent=a.length+" رواية";g2.className=a
 /* عرض المكتبة على دفعات: 24 بطاقة أولاً ثم زر «تحميل المزيد» يكشف التالية — يمنع رسم مئات البطاقات دفعة واحدة (الجولة 14) */
 var LMPG=24,lmShown=24,lmA=[];
 function lmBtn(){var ow=document.getElementById("lmw");if(ow)ow.remove();if(lmA.length>lmShown){g2.insertAdjacentHTML("afterend",'<div class="btns" id="lmw" data-st="margin-top:14px;justify-content:center"><button class="gh" id="lmb" type="button">تحميل المزيد</button></div>');document.getElementById("lmb").onclick=function(){lmShown+=LMPG;g2.innerHTML=lmA.slice(0,lmShown).map(card).join("");lmBtn()}}}
-g2.innerHTML='<div class="sk"></div><div class="sk"></div><div class="sk"></div>';
+g2.className="grid";g2.innerHTML=SKCARD(6);
 /* أرفف المكتبة وشريط إكمال القراءة — حزمة تجربة القارئ (بأمر المالك 2-12) */
 function gwHas(k){try{return !!localStorage.getItem(k)}catch(e){return false}}
 function shelfOf(n){var d="";try{d=localStorage.getItem("gwsh_"+n.id)||""}catch(e){}if(d==="done")return "done";if(d==="plan")return "plan";if(gwHas("gwpos_"+n.id))return "read";return ""}

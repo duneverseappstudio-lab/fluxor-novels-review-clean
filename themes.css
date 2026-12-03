@@ -90,3 +90,44 @@ html[data-theme="day"] .side,html[data-theme="day"] .top{border-color:#16233f1f}
 /* إصلاح تباين حبّة الرصيد في الشريط الجانبي مع الثيم النهاري (كانت ذهبياً باهتاً على خلفية فاتحة) */
 html[data-theme="day"] .balc{background:#7a5c12;color:#fff3d0;border-color:#a5812f}
 html[data-theme="day"] .balc b{color:#ffffff}
+
+/* الجولة 36 (بأمر المالك 4:58 م): تنسيقات كانت مضمّنة في الصفحات صارت كلاسات — CSP بلا unsafe-inline للتنسيقات */
+.s1.s1.s1{text-align:center;padding:50px 30px}
+.s2.s2.s2{margin-top:24px}
+.s3.s3.s3{background:#1a2f55}
+.s4.s4.s4{display:none}
+.s5.s5.s5{height:auto;padding:12px;margin:10px 0}
+.s6.s6.s6{align-items:center}
+.s7.s7.s7{flex:1;min-width:120px;accent-color:#2f9bff}
+.s8.s8.s8{min-width:44px;text-align:center}
+.s9.s9.s9{margin:0}
+.s10.s10.s10{margin-bottom:4px}
+.s11.s11.s11{cursor:pointer}
+.s12.s12.s12{color:#e8f0ff;font:inherit;outline:0}
+.s13.s13.s13{background:#0b1735;color:#cfe6ff}
+.s14.s14.s14{margin-top:12px}
+.s15.s15.s15{padding:0}
+.s16.s16.s16{background:#050b1f;border:1px solid #ffffff22}
+.s17.s17.s17{background:#2f9bff}
+.s18.s18.s18{background:#0b1735}
+.s19.s19.s19{background:#8fd0ff;width:55%}
+.s20.s20.s20{background:#eef1f8;border:1px solid #ffffff22}
+.s21.s21.s21{background:#1668d8}
+.s22.s22.s22{background:#ffffff}
+.s23.s23.s23{background:#1257b8;width:55%}
+.s24.s24.s24{background:#071410;border:1px solid #ffffff22}
+.s25.s25.s25{background:#2ecc8f}
+.s26.s26.s26{background:#0d211a}
+.s27.s27.s27{background:#8ff0c8;width:55%}
+.s28.s28.s28{background:#0e0718;border:1px solid #ffffff22}
+.s29.s29.s29{background:#9d6bff}
+.s30.s30.s30{background:#1a0f2e}
+.s31.s31.s31{background:#cdb0ff;width:55%}
+.s32.s32.s32{background:#171208;border:1px solid #ffffff22}
+.s33.s33.s33{background:#d4a03c}
+.s34.s34.s34{background:#241b0d}
+.s35.s35.s35{background:#f2cf8f;width:55%}
+.s36.s36.s36{margin-bottom:18px}
+
+/* الجولة 38: إخفاء نسخ اللغات كلاس دلالي بدل خاصية style — التبديل يتم بـ classList ليعمل كما كان */
+.hiden.hiden.hiden{display:none}

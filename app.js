@@ -256,6 +256,7 @@ if(j.admin){var a=j.admin;h+='<h3 class="ph" style="font-size:1rem;margin-top:14
 +card("👤","مستخدمون جدد",GWN(a.users_new),0,0,"&nbsp;")
 +card("💝","إجمالي الدعم بالموقع",GWN(a.support_all)+" نقطة",0,0,"&nbsp;")
 +card("⏳","طلبات شحن قيد الانتظار",GWN(a.topup_pending)+" ("+GWN(a.topup_pending_points)+" نقطة)",0,0,"&nbsp;")
++card("🛡️","محاولات دخول فاشلة (24 ساعة)",GWN(a.intrusions),0,0,"&nbsp;")
 +"</div>"}
 el.innerHTML=h;GWDASHB(el)}
 function GWDASH(){var el=document.getElementById("dashc");if(!el)return;[1,7,28].forEach(function(p){if(DASHC[p]||DASHF[p])return;DASHF[p]=1;api("/api/my/stats?p="+p).then(function(j){delete DASHF[p];var e2=document.getElementById("dashc");if(j.ok){DASHC[p]=j;if(e2&&p===DASHP)GWDASHR(e2,j)}else if(e2&&p===DASHP)GWDASHR(e2,null)})});if(DASHC[DASHP]){GWDASHR(el,DASHC[DASHP])}else{el.innerHTML=DASHTABS()+'<div class="prw emp">جارٍ التحميل…</div>';GWDASHB(el)}}

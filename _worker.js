@@ -239,6 +239,10 @@ async function session(env, uid) {
   await env.DB.prepare('INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)').bind(await sha(token), uid, Date.now() + 14 * 864e5).run();
   return { 'set-cookie': `gw=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${14 * 86400}` };
 }
+// الجولة 34 (بموافقة المالك 4:14 م): تسجيل محاولة دخول فاشلة كعدّاد فقط — المفتاح لا يحمل أي بيانات شخصية (لا اسم ولا عنوان)، ويُحذف تلقائيًا مع تنظيف جدول rl2 بعد 24 ساعة
+async function authFail(env, kind) {
+  try { await env.DB.prepare('INSERT OR IGNORE INTO rl2(k,tokens,ts) VALUES(?,?,?)').bind('af:' + kind + ':' + Date.now() + ':' + rnd(6), 0, Date.now()).run(); } catch (e) { /* لا يُفشل تسجيل الدخول بسبب التسجيل */ }
+}
 const okName = u => typeof u === 'string' && /^[A-Za-z0-9_\u0600-\u06FF.-]{3,30}$/.test(u);
 // قراءة جسم الطلب كـ JSON بأمان
 const BIG = new WeakSet();   // طلبات تجاوزت حد الحجم: تُرجَع 413 بدل bad_input — المراجعة 10 P3
@@ -446,7 +450,7 @@ const app = {
         if (env.ADMIN_USER && env.ADMIN_PASSWORD && b.username === env.ADMIN_USER) {
           const cred = await env.DB.prepare('SELECT salt,hash FROM admin_cred WHERE id=1').first();
           const good = cred ? await seq(await pbkdf2(b.password, cred.salt), cred.hash) : await seq(b.password, String(env.ADMIN_PASSWORD));
-          if (!good) { const _la = await bucket(env, 'loginu:' + b.username.toLowerCase().slice(0, 40), 30, 900e3); if (!_la.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_la.retry) }); return json({ error: 'bad_login' }, 401); }   // مراجعة الرقم الثاني 3-12: سقف عالمي لكل اسم لدخول الأدمن مثل مسار المستخدمين
+          if (!good) { const _la = await bucket(env, 'loginu:' + b.username.toLowerCase().slice(0, 40), 30, 900e3); if (!_la.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_la.retry) }); await authFail(env, 'a'); return json({ error: 'bad_login' }, 401); }   // مراجعة الرقم الثاني 3-12: سقف عالمي لكل اسم لدخول الأدمن مثل مسار المستخدمين
           let a = await env.DB.prepare("SELECT id FROM users WHERE username=?").bind(b.username).first();
           if (!a) { const r = await env.DB.prepare("INSERT INTO users(username,salt,hash,role,pro,created) VALUES(?,?,?,'admin',1,?)").bind(b.username, 'x', 'x', Date.now()).run(); a = { id: r.meta.last_row_id }; }
           else {
@@ -459,9 +463,9 @@ const app = {
         }
         const u = await env.DB.prepare("SELECT id,salt,hash,role,iters FROM users WHERE lower(username)=lower(?) AND salt!='x'").bind(b.username).first();
         // الجولة 17: سقف اسم المستخدم يُستهلك عند فشل كلمة المرور فقط، فلا يستطيع مهاجم قفل حساب معروف بطلبات رخيصة
-        if (!u) { await pbkdf2(b.password, '00112233445566778899aabbccddeeff'); const _lu = await bucket(env, 'loginuu:' + b.username.toLowerCase().slice(0, 40), 30, 900e3); if (!_lu.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_lu.retry) }); return json({ error: 'bad_login' }, 401); }
+        if (!u) { await pbkdf2(b.password, '00112233445566778899aabbccddeeff'); const _lu = await bucket(env, 'loginuu:' + b.username.toLowerCase().slice(0, 40), 30, 900e3); if (!_lu.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_lu.retry) }); await authFail(env, 'u'); return json({ error: 'bad_login' }, 401); }
         const uit = u.iters || 100000;
-        if (!(await seq(await pbkdf2(b.password, u.salt, uit), u.hash))) { const _lu = await bucket(env, 'loginuu:' + b.username.toLowerCase().slice(0, 40), 30, 900e3); if (!_lu.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_lu.retry) }); return json({ error: 'bad_login' }, 401); }
+        if (!(await seq(await pbkdf2(b.password, u.salt, uit), u.hash))) { const _lu = await bucket(env, 'loginuu:' + b.username.toLowerCase().slice(0, 40), 30, 900e3); if (!_lu.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_lu.retry) }); await authFail(env, 'u'); return json({ error: 'bad_login' }, 401); }
         if (uit < PBK_ITERS) { try { const ns2 = rnd(16), nh2 = await pbkdf2(b.password, ns2, PBK_ITERS); await env.DB.prepare('UPDATE users SET salt=?,hash=?,iters=? WHERE id=? AND salt=?').bind(ns2, nh2, PBK_ITERS, u.id, u.salt).run(); } catch (rh) { console.warn('rehash_failed', String(rh)); } }   // رفع التكلفة تدريجيًا عند الدخول الناجح دون تغيير كلمة المرور — الجولة 14
         await refundRetry(env, u);   // إعادة محاولة أي استردادات معلقة من أعطال سابقة
         return json({ ok: true, role: u.role }, 200, await session(env, u.id));
@@ -797,7 +801,8 @@ const app = {
           users_new: await one('SELECT COUNT(*) c FROM users WHERE created>=?', cut),
           support_all: await one("SELECT COALESCE(SUM(amount),0) c FROM transfers WHERE kind='support' AND ts>=?", cut),
           topup_pending: await one("SELECT COUNT(*) c FROM topup_requests WHERE status='pending'", ),
-          topup_pending_points: await one("SELECT COALESCE(SUM(points),0) c FROM topup_requests WHERE status='pending'")
+          topup_pending_points: await one("SELECT COALESCE(SUM(points),0) c FROM topup_requests WHERE status='pending'"),
+          intrusions: await one("SELECT COUNT(*) c FROM rl2 WHERE k LIKE 'af:%'")
         };
         return json({ ok: true, period: days, balance: user.points, total_views: totViews, cur, prev, series: srs.results || [], admin });
       }

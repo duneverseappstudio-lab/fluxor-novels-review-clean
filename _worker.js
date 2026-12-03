@@ -425,7 +425,7 @@ const app = {
         if (env.ADMIN_USER && env.ADMIN_PASSWORD && b.username === env.ADMIN_USER) {
           const cred = await env.DB.prepare('SELECT salt,hash FROM admin_cred WHERE id=1').first();
           const good = cred ? await seq(await pbkdf2(b.password, cred.salt), cred.hash) : await seq(b.password, String(env.ADMIN_PASSWORD));
-          if (!good) return json({ error: 'bad_login' }, 401);
+          if (!good) { const _la = await bucket(env, 'loginu:' + b.username.toLowerCase().slice(0, 40), 30, 900e3); if (!_la.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_la.retry) }); return json({ error: 'bad_login' }, 401); }   // مراجعة الرقم الثاني 3-12: سقف عالمي لكل اسم لدخول الأدمن مثل مسار المستخدمين
           let a = await env.DB.prepare("SELECT id FROM users WHERE username=?").bind(b.username).first();
           if (!a) { const r = await env.DB.prepare("INSERT INTO users(username,salt,hash,role,pro,created) VALUES(?,?,?,'admin',1,?)").bind(b.username, 'x', 'x', Date.now()).run(); a = { id: r.meta.last_row_id }; }
           else await env.DB.prepare("UPDATE users SET role='admin' WHERE id=?").bind(a.id).run();
@@ -505,6 +505,7 @@ const app = {
         return json({ novel: nn, chapters: cc, fav, can_edit, author_vip: !!(auv && tierRank(auv) >= 4), author_share: Math.round((1 - supportCut(auv)) * 1000) / 10, tr_missing, tr_price: TR_PRICE, tr_lang: LG, genres: gres.results.length ? gres.results.map(x => x.genre) : (n.genre ? [n.genre] : []), rating: { avg: rts && rts.a ? Math.round(rts.a * 10) / 10 : null, count: (rts && rts.c) || 0, my: my_rate } });
       }
       if (p === '/api/imp/translation' && m === 'GET') {
+        { const _b = await bucket(env, 'imp:' + ipKey(req.headers.get('cf-connecting-ip') || 'x'), 30, 3600e3); if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }   // مراجعة الرقم الثاني 3-12: حد معدل للتصدير مثل الاستيراد
         // تصدير النص العربي الأصلي لرواية IMPERATOR لوكيل الترجمة (قراءة فقط، برمز سر البيئة) — بأمر المالك 1-12 22:55
         const tok = String(req.headers.get('x-imp-token') || '');
         if (!env.IMP_TOKEN || !(await seq(tok, String(env.IMP_TOKEN)))) return json({ error: 'forbidden' }, 403);   // الرمز في سر البيئة IMP_TOKEN فقط (تدوير 2-12)
@@ -1209,8 +1210,11 @@ const app = {
         { const _b = await bucket(env, 'ul:' + user.id, 60, 3600e3); if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }
         const nv = await env.DB.prepare("SELECT id,author_id,status FROM novels WHERE id=?").bind(mt[1]).first();
         if (!nv || nv.status !== 'published') return json({ error: 'not_found' }, 404);
-        const ch = await env.DB.prepare('SELECT locked,points_price FROM chapters WHERE novel_id=? AND n=?').bind(nv.id, +mt[2]).first();
+        const ch = await env.DB.prepare('SELECT locked,points_price,publish_at,lock_until FROM chapters WHERE novel_id=? AND n=?').bind(nv.id, +mt[2]).first();
         if (!ch) return json({ error: 'not_found' }, 404);
+        // مراجعة الرقم الثاني 3-12: لا بيع لفصل مجدول أو مقفل مؤقتاً — نفس فحصا مسار القراءة حتى لا يدفع القارئ ثم يُمنع
+        if (ch.publish_at && ch.publish_at > Date.now() && user.id !== nv.author_id) return json({ error: 'not_found' }, 404);
+        if (ch.lock_until && ch.lock_until > Date.now() && user.id !== nv.author_id) return json({ error: 'time_locked', until: ch.lock_until }, 403);
         if (!ch.locked || user.id === nv.author_id) return json({ ok: true, free: true, spent: 0 });
         const had = await env.DB.prepare('SELECT 1 x FROM chapter_unlocks WHERE user_id=? AND novel_id=? AND n=?').bind(user.id, nv.id, +mt[2]).first();
         if (had) return json({ ok: true, already: true, spent: 0 });
@@ -1627,8 +1631,11 @@ async function trHandle(req, env, user, novelId, num, lang) {
   const n = await env.DB.prepare('SELECT status,author_id,lang FROM novels WHERE id=?').bind(novelId).first();
   if (!n || (n.status !== 'published' && user.id !== n.author_id && user.role !== 'admin')) return json({ error: 'not_found' }, 404);
   if (n.lang === lang) return json({ error: 'same_lang' }, 400);
-  const c = await env.DB.prepare('SELECT title,body,locked FROM chapters WHERE novel_id=? AND n=?').bind(novelId, num).first();
+  const c = await env.DB.prepare('SELECT title,body,locked,publish_at,lock_until FROM chapters WHERE novel_id=? AND n=?').bind(novelId, num).first();
   if (!c) return json({ error: 'not_found' }, 404);
+  // مراجعة الرقم الثاني 3-12: لا تحصيل ثمن ترجمة فصل مجدول أو مقفل مؤقتاً — نفس فحصا مسار القراءة
+  if (c.publish_at && c.publish_at > Date.now() && user.id !== n.author_id) return json({ error: 'not_found' }, 404);
+  if (c.lock_until && c.lock_until > Date.now() && user.id !== n.author_id) return json({ error: 'time_locked', until: c.lock_until }, 403);
   if (c.locked && user.id !== n.author_id) { const un = await env.DB.prepare('SELECT 1 x FROM chapter_unlocks WHERE user_id=? AND novel_id=? AND n=?').bind(user.id, novelId, num).first(); if (!un) return json({ error: 'locked' }, 403); }
   const ex = await env.DB.prepare('SELECT 1 x FROM chapter_tr WHERE novel_id=? AND n=? AND lang=? AND body IS NOT NULL').bind(novelId, num, lang).first();
   if (ex) return json({ ok: true, cached: true, charged: 0 });

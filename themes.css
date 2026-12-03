@@ -131,3 +131,33 @@ html[data-theme="day"] .balc b{color:#ffffff}
 
 /* الجولة 38: إخفاء نسخ اللغات كلاس دلالي بدل خاصية style — التبديل يتم بـ classList ليعمل كما كان */
 .hiden.hiden.hiden{display:none}
+
+/* ── هياكل التحميل (Skeleton) — الجولة 40 (طلب المستخدم عبر main، 3-12) ──
+   كل الأشكال كلاسات هنا فقط (لا أنماط سطرية، CSP: style-src 'self').
+   أسماء مستقلة (skb/skl/skt/skr) حتى لا تتعارض مع قواعد .sk القديمة داخل #nv.
+   الألوان من ثيم الصفحة، والحركة تتوقف مع prefers-reduced-motion. */
+.skb,.skl,.skt,.skr{position:relative;overflow:hidden;border-radius:12px;background-color:#101c3a;
+  background-image:linear-gradient(100deg,rgba(143,208,255,0) 30%,rgba(143,208,255,.14) 50%,rgba(143,208,255,0) 70%);
+  background-size:220% 100%;animation:skm 1.3s linear infinite}
+@keyframes skm{0%{background-position:120% 0}100%{background-position:-120% 0}}
+.skb{height:0;padding-top:133%;border-radius:14px}
+.skt{height:26px;width:58%;border-radius:8px}
+.skl{height:12px;width:86%;border-radius:6px;margin-top:12px}
+.skl.skl2{width:58%}
+.skl.skl3{width:72%}
+.skr{height:54px;width:100%;border-radius:12px;margin-top:10px}
+.skc{display:block}
+.skn{display:flex;gap:18px;align-items:flex-start}
+.skn .skb{flex:0 0 240px;width:240px;height:0;padding-top:320px}
+.skn2{flex:1;min-width:0}
+@media (max-width:640px){.skn{display:block}.skn .skb{width:56%;flex:none;padding-top:75%}}
+.skrd{display:block;max-width:760px;margin:0 auto;padding:8px 0}
+html[data-theme="violet"] .skb,html[data-theme="violet"] .skl,html[data-theme="violet"] .skt,html[data-theme="violet"] .skr{background-color:#1b1030;
+  background-image:linear-gradient(100deg,rgba(190,150,255,0) 30%,rgba(190,150,255,.16) 50%,rgba(190,150,255,0) 70%)}
+html[data-theme="emerald"] .skb,html[data-theme="emerald"] .skl,html[data-theme="emerald"] .skt,html[data-theme="emerald"] .skr{background-color:#0c1f18;
+  background-image:linear-gradient(100deg,rgba(120,230,180,0) 30%,rgba(120,230,180,.16) 50%,rgba(120,230,180,0) 70%)}
+html[data-theme="desert"] .skb,html[data-theme="desert"] .skl,html[data-theme="desert"] .skt,html[data-theme="desert"] .skr{background-color:#241a0c;
+  background-image:linear-gradient(100deg,rgba(230,190,120,0) 30%,rgba(230,190,120,.16) 50%,rgba(230,190,120,0) 70%)}
+html[data-theme="day"] .skb,html[data-theme="day"] .skl,html[data-theme="day"] .skt,html[data-theme="day"] .skr{background-color:#dde5f1;
+  background-image:linear-gradient(100deg,rgba(22,35,63,0) 30%,rgba(22,35,63,.10) 50%,rgba(22,35,63,0) 70%)}
+@media (prefers-reduced-motion: reduce){.skb,.skl,.skt,.skr{animation:none;background-image:none}}

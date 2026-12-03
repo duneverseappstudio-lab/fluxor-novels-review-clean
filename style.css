@@ -243,7 +243,10 @@ body.menuopen main{opacity:.35;pointer-events:none}
   header.top .lg2{height:34px}
   header.top .burger{flex:0 0 auto;width:38px;height:34px;margin-left:0;margin-inline-start:auto}
   header.top .tn,header.top .tb,header.top .srch{display:none}
-  .adbar{font-size:11px;padding:0 8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .adbar{font-size:11px;padding:4px 8px}
 }
 @media(max-width:380px){ header.top .brand b{font-size:13px} header.top .lg2{height:30px} }
 html.ltr header.top .brand,html.ltr header.top .brand b{direction:ltr;text-align:left}
+
+/* الجولة 34 (بموافقة المالك 4:14 م): شريط الإعلان يلتف بدل أن يُقصّ — يناسب كل اللغات وكل العروض */
+.adbar{height:auto;min-height:36px;padding:5px 12px;line-height:1.4;text-align:center;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}

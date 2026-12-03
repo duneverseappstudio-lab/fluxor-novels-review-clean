@@ -161,3 +161,23 @@ html[data-theme="desert"] .skb,html[data-theme="desert"] .skl,html[data-theme="d
 html[data-theme="day"] .skb,html[data-theme="day"] .skl,html[data-theme="day"] .skt,html[data-theme="day"] .skr{background-color:#dde5f1;
   background-image:linear-gradient(100deg,rgba(22,35,63,0) 30%,rgba(22,35,63,.10) 50%,rgba(22,35,63,0) 70%)}
 @media (prefers-reduced-motion: reduce){.skb,.skl,.skt,.skr{animation:none;background-image:none}}
+
+/* ===== تخطيط الموبايل لصفحة الرواية (مراجعة المالك 3-12) =====
+   السبب: .nv صار align-items:center عند ≤700px، فعمود النص يأخذ عرض max-content
+   فيتجاوز الشاشة ويقطع العنوان والبطاقات والأزرار. الحل: عرض كامل للعمود + لفّ المحتوى. */
+@media (max-width:700px){
+  body[data-page="novel"] #nv .nv{align-items:stretch}
+  body[data-page="novel"] #nv .nv>div:not(.cv){width:100%;min-width:0;max-width:100%}
+  body[data-page="novel"] #nv .nv>.cv.big{width:200px;max-width:100%;align-self:center}
+  body[data-page="novel"] #nv h1{font-size:22px;line-height:1.35;overflow-wrap:anywhere;word-break:break-word;margin-top:10px}
+  body[data-page="novel"] #nv .by{overflow-wrap:anywhere}
+  body[data-page="novel"] #nv .gchips{max-width:100%;justify-content:center}
+  body[data-page="novel"] #nv .stats{flex-wrap:wrap;gap:8px}
+  body[data-page="novel"] #nv .stats div{flex:1 1 88px;min-width:0;padding:10px 8px}
+  body[data-page="novel"] #nv .stats b{font-size:18px;overflow-wrap:anywhere}
+  body[data-page="novel"] #nv .stats small{font-size:11px}
+  body[data-page="novel"] #nv .btns{flex-wrap:wrap;gap:8px}
+  body[data-page="novel"] #nv .btns>*{flex:1 1 140px;min-width:0;white-space:normal;text-align:center}
+  body[data-page="novel"] #nv .syncard{max-width:100%}
+  body[data-page="novel"] #nv .syn p{overflow-wrap:anywhere}
+}

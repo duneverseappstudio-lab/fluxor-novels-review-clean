@@ -312,7 +312,7 @@ if(pm.status==="PAID"){e.innerHTML='<div class="alert okk">تم الدفع بن�
 else if(pm.status==="PENDING"||pm.status==="CREATED"){e.innerHTML='<div class="alert er" data-st="background:#2e2410;border-color:#d4af5a;color:#ffe08f">العملية لم تكتمل بعد — لو خرجت من صفحة الدفع قبل الإتمام، لم يُخصم ولم يُضاف شيء.</div>'}
 else{e.innerHTML='<div class="alert er">العملية لم تتم — لم يُخصم ولم يُضاف أي رصيد.</div>'}})}
 function send(a,b){b.disabled=true;api("/api/pay/topup",{body:{usd_cents:a*100}}).then(function(x){b.disabled=false;
-if(x.ok&&x.checkout_url){location.href=x.checkout_url;return}
+if(x.ok&&x.checkout_url&&/^https:\/\//i.test(x.checkout_url)){location.href=x.checkout_url;return}
 e.innerHTML='<div class="alert er">'+(x._s===429?'محاولات كثيرة، حاول لاحقاً.':x._s===401?'سجّل الدخول أولاً.':x.error==='bad_amount'?'المبلغ المسموح من 1 إلى 100 دولار.':'الشحن غير متوفر في الوقت الحالي')+'</div>'})}
 [].forEach.call(document.querySelectorAll(".tpack"),function(pk){pk.onclick=function(){send(+pk.dataset.v,pk)}});
 var uf=document.getElementById("tuf");

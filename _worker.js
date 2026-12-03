@@ -17,7 +17,7 @@ const SCHEMA = [
 `CREATE TABLE IF NOT EXISTS covers(novel_id TEXT PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL)`,
 `CREATE TABLE IF NOT EXISTS rl(k TEXT PRIMARY KEY, n INTEGER NOT NULL, reset INTEGER NOT NULL)`,
 `CREATE TABLE IF NOT EXISTS rl2(k TEXT PRIMARY KEY, tokens REAL NOT NULL, ts INTEGER NOT NULL)`,
-  // [redacted for public review: admin credential store]
+`CREATE TABLE IF NOT EXISTS admin_cred(id INTEGER PRIMARY KEY CHECK(id=1), salt TEXT NOT NULL, hash TEXT NOT NULL, changed INTEGER NOT NULL)`,
 `CREATE TABLE IF NOT EXISTS visits(day TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0)`,
 `CREATE TABLE IF NOT EXISTS view_pend(k TEXT PRIMARY KEY, ts INTEGER NOT NULL)`,
 `CREATE TABLE IF NOT EXISTS chapter_unlocks(user_id INTEGER NOT NULL, novel_id TEXT NOT NULL, n INTEGER NOT NULL, paid INTEGER NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY(user_id,novel_id,n))`,
@@ -276,7 +276,100 @@ const app = {
     const user = await me(req, env);
     const LG = (() => { const c = cookie(req, 'gwl'); return ['en', 'fr', 'de', 'es'].includes(c) ? c : null; })();
     try {
-      // [redacted for public review: internal service endpoints]
+      // ======== نقاط داخلية لخدمة الدفع (بايثون): محمية بمفتاح داخلي فقط، بلا جلسة مستخدم ========
+      if (p.startsWith('/api/internal/')) {
+        let imt;
+        const ikey = req.headers.get('x-internal-key') || '';
+        if (!env.INTERNAL_KEY || !(await seq(ikey, String(env.INTERNAL_KEY)))) return json({ error: 'forbidden' }, 403);
+        // مسح كل طلبات الشحن القديمة (بأمر المالك 1-12): حذف كامل مع إرجاع عدد المحذوف
+        // حذف رواية بمسار الأدمن دون جلسة (بأمر المالك 1-12 14:12): نفس منطق حذف الأدمن — السبب إجباري ويُسجَّل في deletion_log بدور admin
+        if (p === '/api/internal/delete-novel' && m === 'POST') {
+          const b = await body(req);
+          const nid = String(b.novel_id || '');
+          const reason = String(b.reason || '').trim().slice(0, 500);
+          if (!reason) return json({ error: 'reason_required' }, 400);
+          const nv = await env.DB.prepare('SELECT id,title,author_id FROM novels WHERE id=?').bind(nid).first();
+          if (!nv) return json({ error: 'not_found' }, 404);
+          await env.DB.prepare('INSERT INTO deletion_log(novel_id,title,author_id,deleted_by,deleted_by_role,reason,ts) VALUES(?,?,?,?,?,?,?)').bind(nv.id, nv.title, nv.author_id, 0, 'admin', reason, Date.now()).run();
+          await env.DB.batch(trCancelStmts(env, nv.id).concat(NOVEL_DEP_TABLES.map(t => env.DB.prepare('DELETE FROM ' + t + ' WHERE novel_id=?').bind(nv.id)), [env.DB.prepare('DELETE FROM novels WHERE id=?').bind(nv.id)]));
+        await trCancelFinish(env, nv.id);
+          return json({ ok: true, deleted: nv.id, title: nv.title });
+        }
+        if (p === '/api/internal/clear-topups' && m === 'POST') {
+          const r = await env.DB.prepare('DELETE FROM topup_requests').run();
+          return json({ ok: true, deleted: (r.meta && r.meta.changes) || 0 });
+        }
+        // تأكيد دفع ناجح: لا إضافة إلا بعد نجاح مؤكد وتطابق المبلغ والعملة ورقم الطلب، والعملية لا تُقيّد مرتين أبداً
+        if (p === '/api/internal/payment/credit' && m === 'POST') {
+          const b = await body(req);
+          const oid = typeof b.order_id === 'string' ? b.order_id : '';
+          const row = await env.DB.prepare('SELECT * FROM payments WHERE order_id=?').bind(oid).first();
+          if (!row) return json({ error: 'not_found' }, 404);
+          if (row.status === 'PAID') return json({ ok: true, already: true });
+          if (row.status === 'REFUNDED' || row.status === 'CANCELLED') return json({ error: 'bad_state', status: row.status }, 409);
+          if (b.success !== true) return json({ error: 'not_success' }, 400);
+          if (String(b.currency) !== 'EGP' || Number(b.amount_egp) !== row.egp) return json({ error: 'mismatch' }, 409);
+          const ref = String(b.provider_ref || '').slice(0, 80);
+          // تأكيد ذرّي (بأمر المالك 2-12): القيود كلها في دفعة واحدة؛ أوامر الإضافة مشروطة بالحالة السابقة وتسبق قلبها إلى PAID، فأي إعادة بعد الالتزام لا تضيف شيئاً
+          const gate = "EXISTS(SELECT 1 FROM payments WHERE order_id=? AND status IN ('CREATED','PENDING'))";
+          const stmts = [];
+          let creditedPts = 0;
+          if (row.kind === 'topup' && row.points > 0) {
+            creditedPts = row.points;
+            stmts.push(env.DB.prepare('UPDATE users SET points=points+? WHERE id=? AND ' + gate).bind(row.points, row.user_id, oid));
+            stmts.push(env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,?,?,? WHERE ' + gate).bind(row.user_id, row.points, 'topup_paid', Date.now(), oid));
+          } else if (row.kind === 'support' && row.author_id && row.points > 0) {
+            // دعم كاتب بفلوس: حصة الكاتب 70% (ولكُتّاب VIP من 80% حتى 100% حسب الباقة) تُقيَّد نقاطاً في رصيده
+            const au = effSub(await env.DB.prepare('SELECT role,pro,pro_tier,pro_until,next_tier,next_until,frac FROM users WHERE id=?').bind(row.author_id).first());
+            const cut = supportCut(au);
+            const spA = splitShare(row.points, cut, au && au.frac); creditedPts = spA.credited;
+            stmts.push(env.DB.prepare('UPDATE users SET points=points+?, frac=? WHERE id=? AND ' + gate).bind(creditedPts, spA.frac, row.author_id, oid));
+            stmts.push(env.DB.prepare('INSERT INTO transfers(from_id,to_id,amount,ts,kind,credited,novel_id) SELECT ?,?,?,?,?,?,? WHERE ' + gate).bind(row.user_id, row.author_id, row.points, Date.now(), 'support', creditedPts, row.novel_id, oid));
+            stmts.push(env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,?,?,? WHERE ' + gate).bind(row.author_id, creditedPts, 'support_credit', Date.now(), oid));
+          }
+          stmts.push(env.DB.prepare("UPDATE payments SET status='PAID', provider_ref=?, updated=? WHERE order_id=? AND status IN ('CREATED','PENDING')").bind(ref, Date.now(), oid));
+          const rr = await env.DB.batch(stmts);
+          const lastR = rr[rr.length - 1];
+          if (!lastR.meta || !lastR.meta.changes) return json({ ok: true, already: true });
+          // دعم الموقع site_support: بلا نقاط — يكفي تسجيل الدفع الناجح
+          return json({ ok: true, credited: row.kind === 'topup' ? row.points : 0 });
+        }
+        // تحديث حالة عملية: فاشلة/منتهية/ملغاة/مستردة (المستردة تخصم النقاط المضافة وتسجلها في الدفتر)
+        if (p === '/api/internal/payment/fail' && m === 'POST') {
+          const b = await body(req);
+          const st = String(b.status || '');
+          if (!['FAILED', 'EXPIRED', 'CANCELLED', 'REFUNDED'].includes(st)) return json({ error: 'bad_status' }, 400);
+          const oid = typeof b.order_id === 'string' ? b.order_id : '';
+          const row = await env.DB.prepare('SELECT * FROM payments WHERE order_id=?').bind(oid).first();
+          if (!row) return json({ error: 'not_found' }, 404);
+          if (row.status === st) return json({ ok: true, already: true });
+          if (st === 'REFUNDED') {
+            if (row.status !== 'PAID') return json({ error: 'bad_state', status: row.status }, 409);
+            // استرداد ذرّي كامل: الدفتر والخصم يُحسبان من رصيد اللحظة نفسها داخل المعاملة (MIN داخل SQL) فلا فرق بين المسجل والمخصوم تحت التزامن — المراجعة 3 P1-01
+            const gateR = "EXISTS(SELECT 1 FROM payments WHERE order_id=? AND status='PAID')";
+            const stmts = [];
+            if (row.kind === 'topup' && row.points > 0) {
+              stmts.push(env.DB.prepare('INSERT INTO points_ledger(user_id,delta,kind,ts) SELECT ?,-MIN((SELECT points FROM users WHERE id=?),?),?,? WHERE ' + gateR).bind(row.user_id, row.user_id, row.points, 'refund', Date.now(), oid));
+              stmts.push(env.DB.prepare('UPDATE users SET points=points-MIN(points,?) WHERE id=? AND ' + gateR).bind(row.points, row.user_id, oid));
+            }
+            stmts.push(env.DB.prepare("UPDATE payments SET status='REFUNDED', updated=? WHERE order_id=? AND status='PAID'").bind(Date.now(), oid));
+            const r2 = await env.DB.batch(stmts);
+            if (!r2[r2.length - 1].meta || !r2[r2.length - 1].meta.changes) return json({ ok: true, already: true });
+            return json({ ok: true, status: 'REFUNDED' });
+          }
+          // انتقال الحالة بتحديث مشروط: لا يستطيع طلب متأخر الكتابة فوق حالة نهائية
+          const ur = await env.DB.prepare("UPDATE payments SET status=?, updated=? WHERE order_id=? AND status IN ('CREATED','PENDING')").bind(st, Date.now(), oid).run();
+          if (!(ur.meta && ur.meta.changes > 0)) return json({ error: 'bad_state', status: row.status }, 409);
+          return json({ ok: true, status: st });
+        }
+        // استعلام حالة عملية (للمطابقة الدورية من خدمة الدفع)
+        if ((imt = p.match(/^\/api\/internal\/payment\/((?:sp|tp)_[0-9a-f]{32})$/)) && m === 'GET') {
+          const row = await env.DB.prepare('SELECT order_id,kind,status,usd_cents,egp,points,provider_ref,updated FROM payments WHERE order_id=?').bind(imt[1]).first();
+          if (!row) return json({ error: 'not_found' }, 404);
+          return json({ ok: true, payment: row });
+        }
+        return json({ error: 'not_found' }, 404);
+      }
       // المستخدم الحالي
       if (p === '/api/me') return json({ user });
       const ip = ipKey(req.headers.get('cf-connecting-ip') || 'x');
@@ -289,8 +382,8 @@ const app = {
         if (!okName(b.username)) return json({ error: 'bad_username' }, 400);
         if (typeof b.password !== 'string' || b.password.length < 8) return json({ error: 'short_password' }, 400);
         if (b.password.length > 128) return json({ error: 'long_password' }, 400);
-        // [redacted for public review: admin username guard]
-if (await env.DB.prepare('SELECT 1 x FROM users WHERE lower(username)=lower(?)').bind(b.username).first()) return json({ error: 'taken' }, 409);
+        if (env.ADMIN_USER && b.username.toLowerCase() === String(env.ADMIN_USER).toLowerCase()) return json({ error: 'taken' }, 409);
+        if (await env.DB.prepare('SELECT 1 x FROM users WHERE lower(username)=lower(?)').bind(b.username).first()) return json({ error: 'taken' }, 409);
         const salt = rnd(16), hash = await pbkdf2(b.password, salt, PBK_ITERS);
         // إنشاء الحساب وقيد الترحيب في معاملة واحدة: لا حساب بلا قيد ولا قيد بلا حساب — المراجعة 3 P2-04
         try { await env.DB.batch([
@@ -329,8 +422,16 @@ if (await env.DB.prepare('SELECT 1 x FROM users WHERE lower(username)=lower(?)')
         const b = await body(req);
         { const _b = typeof b.username === 'string' ? await bucket(env, 'loginu:' + b.username.toLowerCase().slice(0, 40) + ':' + ip, 10, 900e3) : { ok: true }; if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }   // الجولة 15: المفتاح لكل اسم+عنوان فلا يُخنق مستخدمو شبكة واحدة
         if (typeof b.username !== 'string' || typeof b.password !== 'string' || b.password.length > 128) return json({ error: 'bad_login' }, 400);
-          // [redacted for public review: admin bootstrap]
-const u = await env.DB.prepare("SELECT id,salt,hash,role,iters FROM users WHERE lower(username)=lower(?) AND salt!='x'").bind(b.username).first();
+        if (env.ADMIN_USER && env.ADMIN_PASSWORD && b.username === env.ADMIN_USER) {
+          const cred = await env.DB.prepare('SELECT salt,hash FROM admin_cred WHERE id=1').first();
+          const good = cred ? await seq(await pbkdf2(b.password, cred.salt), cred.hash) : await seq(b.password, String(env.ADMIN_PASSWORD));
+          if (!good) return json({ error: 'bad_login' }, 401);
+          let a = await env.DB.prepare("SELECT id FROM users WHERE username=?").bind(b.username).first();
+          if (!a) { const r = await env.DB.prepare("INSERT INTO users(username,salt,hash,role,pro,created) VALUES(?,?,?,'admin',1,?)").bind(b.username, 'x', 'x', Date.now()).run(); a = { id: r.meta.last_row_id }; }
+          else await env.DB.prepare("UPDATE users SET role='admin' WHERE id=?").bind(a.id).run();
+          return json({ ok: true, role: 'admin' }, 200, await session(env, a.id));
+        }
+        const u = await env.DB.prepare("SELECT id,salt,hash,role,iters FROM users WHERE lower(username)=lower(?) AND salt!='x'").bind(b.username).first();
         // الجولة 17: سقف اسم المستخدم يُستهلك عند فشل كلمة المرور فقط، فلا يستطيع مهاجم قفل حساب معروف بطلبات رخيصة
         if (!u) { await pbkdf2(b.password, '00112233445566778899aabbccddeeff'); const _lu = await bucket(env, 'loginuu:' + b.username.toLowerCase().slice(0, 40), 30, 900e3); if (!_lu.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_lu.retry) }); return json({ error: 'bad_login' }, 401); }
         const uit = u.iters || 100000;
@@ -770,7 +871,7 @@ const u = await env.DB.prepare("SELECT id,salt,hash,role,iters FROM users WHERE 
         const oid = 'sp_' + rnd(16);
         // رابط الدفع يُطلب من خدمة الدفع (بايثون) عند توفرها — وهي من لا يقرر المبلغ أبداً، النظام هنا هو من حدده
         let checkout = null, ptest = 0, perr = null;
-        // [redacted for public review: payment gateway call]
+        if (env.PAY_BASE) { try { const rr = await fetch(String(env.PAY_BASE) + '/create', { method: 'POST', headers: { 'content-type': 'application/json', 'x-internal-key': String(env.INTERNAL_KEY || '') }, body: JSON.stringify({ order_id: oid, amount_egp: egp, currency: 'EGP', title: 'support' }) }); const pj = await rr.json().catch(() => null); if (rr.ok && pj) { checkout = pj.checkout_url || null; ptest = pj.test ? 1 : 0; } else if (pj && pj.error) perr = pj.error; } catch {} }
         // بأمر المالك 1-12: أي عطل في البوابة (مفاتيح ناقصة/البوابة لا تستجيب/أي خطأ) يلغي العملية كلها — لا تُنشأ عملية ولا تُضاف نقاط، ولا يوجد أي مسار تجريبي
         if (perr || !checkout) return json({ error: 'payment_unavailable' }, 503);
         await env.DB.prepare("INSERT INTO payments(order_id,user_id,kind,usd_cents,egp,points,status,created,updated,test) VALUES(?,?,?,?,?,0,'PENDING',?,?,?)").bind(oid, user.id, 'site_support', cents, egp, Date.now(), Date.now(), ptest).run();
@@ -789,7 +890,7 @@ const u = await env.DB.prepare("SELECT id,salt,hash,role,iters FROM users WHERE 
         const pts = cents * 10;
         const oid = 'tp_' + rnd(16);
         let checkout = null, ptest = 0, perr = null;
-        // [redacted for public review: payment gateway call]
+        if (env.PAY_BASE) { try { const rr = await fetch(String(env.PAY_BASE) + '/create', { method: 'POST', headers: { 'content-type': 'application/json', 'x-internal-key': String(env.INTERNAL_KEY || '') }, body: JSON.stringify({ order_id: oid, amount_egp: egp, currency: 'EGP', title: 'topup' }) }); const pj = await rr.json().catch(() => null); if (rr.ok && pj) { checkout = pj.checkout_url || null; ptest = pj.test ? 1 : 0; } else if (pj && pj.error) perr = pj.error; } catch {} }
         // بأمر المالك 1-12: أي عطل في البوابة (مفاتيح ناقصة/البوابة لا تستجيب/أي خطأ) يلغي العملية كلها — لا تُنشأ عملية ولا تُضاف نقاط، ولا يوجد أي مسار تجريبي
         if (perr || !checkout) return json({ error: 'payment_unavailable' }, 503);
         await env.DB.prepare("INSERT INTO payments(order_id,user_id,kind,usd_cents,egp,points,status,created,updated,test) VALUES(?,?,?,?,?,?,'PENDING',?,?,?)").bind(oid, user.id, 'topup', cents, egp, pts, Date.now(), Date.now(), ptest).run();
@@ -1266,7 +1367,83 @@ const u = await env.DB.prepare("SELECT id,salt,hash,role,iters FROM users WHERE 
         const rows = rs.results || [], items = rows.slice(0, lim);
         return json({ items, next: rows.length > lim && items.length ? items[items.length - 1].id : null });
       }
-      // [redacted for public review: admin-only routes]
+      if (p.startsWith('/api/admin/')) {
+        if (!user || user.role !== 'admin') return json({ error: 'forbidden' }, 403);
+        if (p === '/api/admin/support' && m === 'GET') {
+          const rs = await env.DB.prepare('SELECT id,username,msg,ts,status,reply,reply_ts FROM support_msgs ORDER BY id DESC LIMIT 100').all();
+          return json({ items: rs.results || [] });
+        }
+        // ردّ الإدارة على تذكرة دعم: يظهر للمستخدم في «تذاكري» وتصبح حالتها «مُجابة» أو «مغلقة» (قرار المالك «ج»)
+        if (p === '/api/admin/support/reply' && m === 'POST') {
+          const b = await body(req);
+          const idm = Math.floor(Number(b && b.id)) || 0;
+          const rep2 = typeof (b && b.reply) === 'string' ? b.reply.trim() : '';
+          if (!idm || rep2.length < 2 || rep2.length > 2000) return json({ error: 'bad_input' }, 400);
+          const st = (b && b.close === true) ? 'closed' : 'answered';
+          const rr2 = await env.DB.prepare('UPDATE support_msgs SET reply=?, reply_ts=?, status=? WHERE id=?').bind(rep2, Date.now(), st, idm).run();
+          if (!(rr2.meta && rr2.meta.changes)) return json({ error: 'not_found' }, 404);
+          return json({ ok: true, status: st });
+        }
+        // إحصاءات الأدمن
+        if (p === '/api/admin/stats') {
+          const q = async s => (await env.DB.prepare(s).first()).c;
+          const v = await env.DB.prepare('SELECT COALESCE(SUM(n),0) c FROM visits').first();
+          const users = await env.DB.prepare("SELECT id,username,role,pro,created FROM users ORDER BY id").all();
+          const pending = await env.DB.prepare("SELECT id,title,author_name,(SELECT COUNT(*) FROM chapters c WHERE c.novel_id=novels.id) chapters,(SELECT CASE WHEN u.role='admin' THEN 1 ELSE 0 END FROM users u WHERE u.id=novels.author_id) AS author_admin FROM novels WHERE status='pending'").all();
+          return json({ visits: v.c, users: await q('SELECT COUNT(*) c FROM users'), novels: await q("SELECT COUNT(*) c FROM novels WHERE status='published'"), pending: pending.results, userList: users.results });
+        }
+        // تغيير كلمة مرور الأدمن
+        if (p === '/api/admin/password' && m === 'POST') {
+          { const _b = await bucket(env, 'admpw', 5, 900e3); if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }
+          const b = await body(req);
+          if (typeof b.password !== 'string' || b.password.length < 12 || b.password.length > 200) return json({ error: 'short_password' }, 400);
+          const salt = rnd(16), hash = await pbkdf2(b.password, salt);
+          await env.DB.prepare('INSERT INTO admin_cred(id,salt,hash,changed) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET salt=excluded.salt,hash=excluded.hash,changed=excluded.changed').bind(salt, hash, Date.now()).run();
+          await env.DB.prepare("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE role='admin')").run();   // إبطال جلسات كل المديرين لأن بيانات الدخول مشتركة
+          return json({ ok: true }, 200, await session(env, user.id));
+        }
+        if (p === '/api/admin/review' && m === 'POST') return json({ error: 'disabled' }, 410);
+        // منح/سحب حالة Pro (للأدمن)
+        if (p === '/api/admin/pro' && m === 'POST') {
+          const b = await body(req);
+          const on = (b.pro === 1 || b.pro === true || b.pro === '1');
+          // السحب يلغي الباقة الفعلية أيضاً (الفئة وتاريخ الانتهاء) وإلا بقيت الصلاحيات فعّالة — المراجعة 11 P2-04
+          if (on) await env.DB.prepare("UPDATE users SET pro=1 WHERE id=? AND salt!='x'").bind(+b.id).run();
+          else await env.DB.prepare("UPDATE users SET pro=0, pro_tier=NULL, pro_until=0, next_tier=NULL, next_until=0 WHERE id=? AND salt!='x'").bind(+b.id).run();
+          return json({ ok: true });
+        }
+        // استيراد رواية بملف JSON (للأدمن)
+        if (p === '/api/admin/import' && m === 'POST') {
+          // JSON: {id,title,synopsis,lang,author,chapters:[{title,body}]}؛ يستبدل فصول الرواية
+          const b = await body(req);
+          if (!/^[\w-]{2,40}$/.test(String(b.id)) || !b.title || !Array.isArray(b.chapters)) return json({ error: 'bad_input' }, 400);
+          const ex = await env.DB.prepare('SELECT author_id FROM novels WHERE id=?').bind(String(b.id)).first();
+          if (ex && ex.author_id !== user.id) return json({ error: 'forbidden' }, 403);   // مقصود: تعديل الرواية للمالك وحده حتى للأدمن (قاعدة «تعديل الروايات للمالك فقط»)
+          // التحقق من كل الفصول قبل أي كتابة: فصل غير صالح يوقف الاستيراد دون تغيير بيانات الرواية — المراجعة 3 P2-02
+          for (const c of b.chapters) { if (!c || typeof c.body !== 'string' || !c.body.trim() || c.body.length > 200000) return json({ error: 'bad_chapter' }, 400); }
+          // استيراد على مرحلتين بمعرف عملية مستقل (sid): الترحيل معزول لكل استيراد فلا يختلط استيرادان متزامنان،
+          // ثم التبديل — بيانات الرواية واستبدال الفصول وتنظيف الترحيل — في batch ذري واحد — المراجعة 5 P2-02
+          const sid = 'imp' + Date.now().toString(36) + rnd(6);
+          try {
+            for (let i = 0; i < b.chapters.length; i += 20)
+              await env.DB.batch(b.chapters.slice(i, i + 20).map((c, j) => env.DB.prepare('INSERT OR REPLACE INTO ch_imp2(sid,novel_id,n,title,body,ts) VALUES(?,?,?,?,?,?)').bind(sid, b.id, i + j + 1, String(c.title || ''), c.body, Date.now())));
+          } catch (e) {   // فشل منتصف الترحيل: نظّف صفوف هذه العملية فقط — المراجعة 6 P2
+            try { await env.DB.prepare('DELETE FROM ch_imp2 WHERE sid=?').bind(sid).run(); } catch {}
+            return json({ error: 'failed' }, 500);
+          }
+          await env.DB.batch([
+            env.DB.prepare("INSERT INTO novels(id,title,synopsis,lang,author_id,author_name,status,created) VALUES(?,?,?,?,?,?,'published',?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,synopsis=excluded.synopsis,author_name=excluded.author_name").bind(b.id, b.title, b.synopsis || '', b.lang === 'en' ? 'en' : 'ar', user.id, b.author || '', Date.now()),
+            ...trCancelStmts(env, b.id),
+            env.DB.prepare('DELETE FROM chapter_tr WHERE novel_id=?').bind(b.id),
+            env.DB.prepare('DELETE FROM chapter_tr_meta WHERE novel_id=?').bind(b.id),
+            env.DB.prepare('DELETE FROM chapters WHERE novel_id=?').bind(b.id),
+            env.DB.prepare('INSERT INTO chapters(novel_id,n,title,body) SELECT novel_id,n,title,body FROM ch_imp2 WHERE sid=?').bind(sid),
+            env.DB.prepare('DELETE FROM ch_imp2 WHERE sid=?').bind(sid)
+          ]);
+          await trCancelFinish(env, b.id);
+          return json({ ok: true, chapters: b.chapters.length });
+        }
+      }
       return json({ error: 'not_found' }, 404);
     } catch (e) { return json({ error: 'server' }, 500); }
   }

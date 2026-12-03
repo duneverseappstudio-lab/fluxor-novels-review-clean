@@ -281,7 +281,7 @@ const app = {
         let imt;
         const ikey = req.headers.get('x-internal-key') || '';
         if (!env.INTERNAL_KEY || !(await seq(ikey, String(env.INTERNAL_KEY)))) return json({ error: 'forbidden' }, 403);
-        { const _b = await bucket(env, 'int:' + ip, 300, 3600e3); if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }   // الجولة 25 (تدقيق r22 C-2): حد معدل على كل النقاط الداخلية
+        { const _b = await bucket(env, 'int:' + ipKey(req.headers.get('cf-connecting-ip') || 'x'), 300, 3600e3); if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }   // الجولة 25 (تدقيق r22 C-2): حد معدل على كل النقاط الداخلية — ipKey مباشرةً لأن ip يُحسب بعد هذه الكتلة (إصلاح الجولة 26)
         // مسح كل طلبات الشحن القديمة (بأمر المالك 1-12): حذف كامل مع إرجاع عدد المحذوف
         // حذف رواية بمسار الأدمن دون جلسة (بأمر المالك 1-12 14:12): نفس منطق حذف الأدمن — السبب إجباري ويُسجَّل في deletion_log بدور admin
         if (p === '/api/internal/delete-novel' && m === 'POST') {
@@ -650,7 +650,7 @@ const app = {
         const nv = await env.DB.prepare("SELECT id,title,author_id,status FROM novels WHERE id=?").bind(mt[1]).first();
         if (!nv || nv.status !== 'published' || !nv.author_id) return json({ error: 'not_found' }, 404);
         if (nv.author_id === user.id) return json({ error: 'own_novel' }, 400);
-        if (Date.now() - (user.created || 0) < MIN_ACCOUNT_AGE) return json({ error: 'too_new' }, 403);   // الجولة 15 P1: لا دعم من حساب أحدث من 24 ساعة (حماية من تفريغ مكافآت الترحيب)
+        if (user.role !== 'admin' && Date.now() - (user.created || 0) < MIN_ACCOUNT_AGE) return json({ error: 'too_new' }, 403);   // الجولة 15 P1: لا دعم من حساب أحدث من 24 ساعة (حماية من تفريغ مكافآت الترحيب) — الجولة 26: الأدمن مستثنى (حسابه يُنشأ عند أول دخول فيُحجب 24 ساعة بلا داعٍ)
         { const _pd = await env.DB.prepare("SELECT COALESCE(SUM(amount),0) s FROM transfers WHERE from_id=? AND to_id=? AND kind='support' AND ts>=?").bind(user.id, nv.author_id, Date.now() - 864e5).first(); if ((_pd ? _pd.s : 0) + amt > 5000) return json({ error: 'pair_cap' }, 429); }   // الجولة 15 P1: سقف 5000 نقطة يومياً لكل زوج مرسل/كاتب
         // منع تكرار طلب الدعم بنفس المفتاح — المراجعة 3 P1-04
         if (!(b && typeof b.req_key === 'string' && /^[\w-]{8,64}$/.test(b.req_key))) return json({ error: 'key_required' }, 400);   // المفتاح إلزامي في المسارات المالية — المراجعة 7 P2
@@ -1221,7 +1221,7 @@ const app = {
       }
       if ((mt = p.match(/^\/api\/novels\/([\w-]+)\/chapters\/(\d+)\/unlock$/)) && m === 'POST') {
         if (!user) return json({ error: 'login_required' }, 401);
-        if (Date.now() - (user.created || 0) < MIN_ACCOUNT_AGE) return json({ error: 'too_new' }, 403);   // الجولة 15 P1: حساب أحدث من 24 ساعة لا يفتح فصولاً (حماية من تدوير حسابات الترحيب) — وبوابة المتصفح أُزيلت: الإنفاق محمي بالحدود الاقتصادية
+        if (user.role !== 'admin' && Date.now() - (user.created || 0) < MIN_ACCOUNT_AGE) return json({ error: 'too_new' }, 403);   // الجولة 15 P1: حساب أحدث من 24 ساعة لا يفتح فصولاً (حماية من تدوير حسابات الترحيب) — وبوابة المتصفح أُزيلت: الإنفاق محمي بالحدود الاقتصادية — الجولة 26: الأدمن مستثنى
         { const _b = await bucket(env, 'ul:' + user.id, 60, 3600e3); if (!_b.ok) return json({ error: 'rate_limited' }, 429, { 'retry-after': String(_b.retry) }); }
         const nv = await env.DB.prepare("SELECT id,author_id,status FROM novels WHERE id=?").bind(mt[1]).first();
         if (!nv || nv.status !== 'published') return json({ error: 'not_found' }, 404);
